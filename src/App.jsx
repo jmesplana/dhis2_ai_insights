@@ -15,6 +15,7 @@ import { IconVisualizationColumn24 } from '@dhis2/ui-icons'
 
 import './App.css'
 import { AIQuerySelection } from './components/AIQuerySelection.jsx'
+import { NLQueryPanel } from './components/NLQueryPanel.jsx'
 import { SettingsPanel } from './components/SettingsPanel.jsx'
 import { DataDashboard } from './components/DataDashboard.jsx'
 import { DatasetSelector } from './components/DatasetSelector.jsx'
@@ -24,13 +25,16 @@ import { getApiKeyFromStorage, isApiKeySet, getSettings } from './utils/storage'
 const userQuery = {
   me: {
     resource: 'me',
+    params: {
+      fields: 'id,name,username,organisationUnits[id,displayName]',
+    },
   },
 }
 
 const App = () => {
   const engine = useDataEngine()
   const { loading, error, data } = useDataQuery(userQuery)
-  const [activeTab, setActiveTab] = useState('data_selection')
+  const [activeTab, setActiveTab] = useState('ask')
   const [showSettings, setShowSettings] = useState(false)
   const [selectedDataElements, setSelectedDataElements] = useState([])
   const [selectedPeriod, setSelectedPeriod] = useState('THIS_MONTH') // Set default period
@@ -119,8 +123,14 @@ const App = () => {
       ) : (
         <>
           <TabBar>
-            <Tab 
-              selected={activeTab === 'data_selection'} 
+            <Tab
+              selected={activeTab === 'ask'}
+              onClick={() => setActiveTab('ask')}
+            >
+              Ask (Natural Language)
+            </Tab>
+            <Tab
+              selected={activeTab === 'data_selection'}
               onClick={() => setActiveTab('data_selection')}
             >
               Data Selection
@@ -149,7 +159,9 @@ const App = () => {
           </TabBar>
           
           <Box padding="8px 16px">
-            {activeTab === 'data_selection' ? (
+            {activeTab === 'ask' ? (
+              <NLQueryPanel engine={engine} user={data.me} />
+            ) : activeTab === 'data_selection' ? (
               <>
                 <DatasetSelector
                   engine={engine}

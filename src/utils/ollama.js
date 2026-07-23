@@ -214,8 +214,12 @@ const createSystemPrompt = (data, context) => {
     const hasData = data.hasData || rows.length > 0
 
     if (hasData) {
-      // Create a sample of the data (first 10 rows)
-      const sample = rows.slice(0, 10)
+      // Create a sample of the data. The summary block below carries the
+      // aggregate statistics, so a modest row cap is fine; 50 gives the model
+      // enough breadth to answer "which org unit is lowest?" style questions
+      // without blowing up the context. (Was 10 — too small for real queries.)
+      const MAX_SAMPLE_ROWS = 50
+      const sample = rows.slice(0, MAX_SAMPLE_ROWS)
 
       // Format as a table
       dataString = 'Data Sample:\n'
@@ -260,16 +264,54 @@ const createSystemPrompt = (data, context) => {
         dataString += formattedRow + '\n';
       })
 
-      if (rows.length > 10) {
-        dataString += `... (and ${rows.length - 10} more rows)\n`
+      if (rows.length > MAX_SAMPLE_ROWS) {
+        dataString += `... (and ${rows.length - MAX_SAMPLE_ROWS} more rows)\n`
       }
 
-      // Add summary statistics if available
+      // Add summary statistics if available.
+      // BUGFIX: previously did `${value}` on object values, which stringifies
+      // to "[object Object]" and destroyed every statistic sent to the model.
+      // We now serialise structured values and expand the breakdown blocks,
+      // matching the (correct) behaviour of the OpenAI path.
       if (data.summary) {
         dataString += '\nSummary Statistics:\n'
         Object.entries(data.summary).forEach(([key, value]) => {
-          dataString += `${key}: ${value}\n`
+          // These are handled as dedicated sections below.
+          if (key === 'orgUnitBreakdown' || key === 'periodBreakdown' || key === 'timeSeriesData') {
+            return
+          }
+          dataString += `${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}\n`
         })
+
+        if (data.summary.orgUnitBreakdown) {
+          dataString += '\nOrganization Unit Breakdown:\n'
+          Object.entries(data.summary.orgUnitBreakdown).forEach(([orgUnit, ouData]) => {
+            dataString += `\n${orgUnit}:\n`
+            Object.entries(ouData).forEach(([dataElement, stats]) => {
+              dataString += `  ${dataElement}: Mean=${stats.mean}, Min=${stats.min}, Max=${stats.max}, Sum=${stats.sum}, Count=${stats.count}\n`
+            })
+          })
+        }
+
+        if (data.summary.periodBreakdown) {
+          dataString += '\nPeriod-by-Period Breakdown:\n'
+          Object.entries(data.summary.periodBreakdown).forEach(([period, periodData]) => {
+            dataString += `\n${period}:\n`
+            Object.entries(periodData).forEach(([dataElement, stats]) => {
+              dataString += `  ${dataElement}: Mean=${stats.mean}, Min=${stats.min}, Max=${stats.max}, Sum=${stats.sum}, Count=${stats.count}\n`
+            })
+          })
+        }
+
+        if (data.summary.timeSeriesData) {
+          dataString += '\nTime Series Data (Chronological Order):\n'
+          Object.entries(data.summary.timeSeriesData).forEach(([dataElement, timeSeries]) => {
+            dataString += `\n${dataElement} over time:\n`
+            timeSeries.forEach((point) => {
+              dataString += `  ${point.period}: ${point.value}\n`
+            })
+          })
+        }
       }
     } else {
       // When no data is available, provide more detailed explanation
