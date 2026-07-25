@@ -107,6 +107,80 @@ export const resolvePeriod = (input, fallback = 'THIS_MONTH') => {
 }
 
 /**
+ * The 12 month tokens of a calendar year, e.g. 2026 -> ['202601'..'202612'].
+ * @param {number|string} year
+ * @returns {string[]}
+ */
+export const monthsOfYear = (year) =>
+  Array.from({ length: 12 }, (_, i) => `${year}${String(i + 1).padStart(2, '0')}`)
+
+/**
+ * The 4 quarter tokens of a year, e.g. 2026 -> ['2026Q1'..'2026Q4'].
+ * @param {number|string} year
+ * @returns {string[]}
+ */
+export const quartersOfYear = (year) => [1, 2, 3, 4].map((q) => `${year}Q${q}`)
+
+/**
+ * Expand a single period into the sub-periods needed for a time-series/trend.
+ *
+ * This is the core fix for the "asks for a trend, gets one aggregate number"
+ * problem: DHIS2 analytics returns ONE row for `pe:2026`, but a row per month
+ * for `pe:202601;...;202612`. The agent chooses a granularity, and this turns
+ * the base period into the right set of sub-periods to break down by.
+ *
+ * @param {string} period - a period token or relative keyword (e.g. '2026',
+ *   '2026Q2', 'THIS_YEAR', 'LAST_12_MONTHS')
+ * @param {'total'|'monthly'|'quarterly'|'yearly'} granularity
+ * @returns {string[]} one or more period tokens for the `pe` dimension
+ */
+export const expandForBreakdown = (period, granularity = 'total') => {
+  const now = new Date()
+  const currentYear = now.getFullYear()
+  const p = String(period || '').trim().toUpperCase()
+
+  // No breakdown requested -> use the period as-is (single aggregate).
+  if (granularity === 'total' || !granularity) return [period]
+
+  // Relative keywords that ALREADY carry monthly sub-periods pass straight
+  // through — DHIS2 resolves them into their constituent months.
+  if (granularity === 'monthly') {
+    if (['LAST_12_MONTHS', 'LAST_6_MONTHS', 'LAST_3_MONTHS', 'LAST_4_WEEKS', 'LAST_12_WEEKS'].includes(p)) {
+      return [p]
+    }
+    // Concrete year -> its 12 months.
+    if (/^\d{4}$/.test(p)) return monthsOfYear(p)
+    // Concrete quarter -> its 3 months.
+    if (/^\d{4}Q[1-4]$/.test(p)) {
+      const yr = p.slice(0, 4)
+      const q = parseInt(p.slice(5), 10)
+      const start = (q - 1) * 3 + 1
+      return [start, start + 1, start + 2].map((m) => `${yr}${String(m).padStart(2, '0')}`)
+    }
+    // Relative year keywords -> that year's months.
+    if (p === 'THIS_YEAR') return monthsOfYear(currentYear)
+    if (p === 'LAST_YEAR') return monthsOfYear(currentYear - 1)
+    // Relative quarter keywords -> a safe monthly window.
+    if (p === 'THIS_QUARTER' || p === 'LAST_QUARTER') return ['LAST_12_MONTHS']
+    // Anything else: fall back to a rolling 12-month trend.
+    return ['LAST_12_MONTHS']
+  }
+
+  if (granularity === 'quarterly') {
+    if (/^\d{4}$/.test(p)) return quartersOfYear(p)
+    if (p === 'THIS_YEAR') return quartersOfYear(currentYear)
+    if (p === 'LAST_YEAR') return quartersOfYear(currentYear - 1)
+    return ['LAST_4_QUARTERS']
+  }
+
+  if (granularity === 'yearly') {
+    return ['LAST_5_YEARS']
+  }
+
+  return [period]
+}
+
+/**
  * Human-readable label for a period token, for confirmation UI.
  * @param {string} token
  * @returns {string}

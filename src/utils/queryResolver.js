@@ -99,6 +99,11 @@ const callModel = async (prompt) => {
     const response = await ollamaPostRequest(serverUrl, 'api/chat', {
       model,
       stream: false,
+      // Force valid-JSON output. Small models won't reliably emit JSON from
+      // instructions alone; Ollama's `format: 'json'` constrains decoding so
+      // the response is always parseable. This is the fix for the
+      // "AI response could not be parsed" fallback.
+      format: 'json',
       // Low temperature: this is extraction, not creative writing.
       options: { temperature: 0.1, num_predict: 400 },
       messages: [

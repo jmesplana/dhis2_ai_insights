@@ -118,7 +118,18 @@ export const NLQueryPanel = ({ engine, user }) => {
       setAnswer({ text: aiResponse.message, data })
       setStage('done')
     } catch (err) {
-      setError(`Failed to answer: ${err.message}`)
+      // Translate the most common first-run error (analytics tables not yet
+      // generated) into an actionable message instead of a raw SQL state.
+      const raw = err.message || ''
+      if (raw.includes('42P01') || /analytics job was run|does not exist/i.test(raw)) {
+        setError(
+          'The analytics tables have not been generated on this DHIS2 instance yet. ' +
+            'Run the analytics job first — Data Administration app → Analytics Tables → Start export, ' +
+            'or: curl -u admin:district -X POST "<server>/api/resourceTables/analytics" — then try again.'
+        )
+      } else {
+        setError(`Failed to answer: ${raw}`)
+      }
       setStage('error')
     }
   }

@@ -16,6 +16,7 @@ import { IconVisualizationColumn24 } from '@dhis2/ui-icons'
 import './App.css'
 import { AIQuerySelection } from './components/AIQuerySelection.jsx'
 import { NLQueryPanel } from './components/NLQueryPanel.jsx'
+import { AgentPanel } from './components/AgentPanel.jsx'
 import { SettingsPanel } from './components/SettingsPanel.jsx'
 import { DataDashboard } from './components/DataDashboard.jsx'
 import { DatasetSelector } from './components/DatasetSelector.jsx'
@@ -34,7 +35,7 @@ const userQuery = {
 const App = () => {
   const engine = useDataEngine()
   const { loading, error, data } = useDataQuery(userQuery)
-  const [activeTab, setActiveTab] = useState('ask')
+  const [activeTab, setActiveTab] = useState('agent')
   const [showSettings, setShowSettings] = useState(false)
   const [selectedDataElements, setSelectedDataElements] = useState([])
   const [selectedPeriod, setSelectedPeriod] = useState('THIS_MONTH') // Set default period
@@ -124,6 +125,12 @@ const App = () => {
         <>
           <TabBar>
             <Tab
+              selected={activeTab === 'agent'}
+              onClick={() => setActiveTab('agent')}
+            >
+              Agent (beta)
+            </Tab>
+            <Tab
               selected={activeTab === 'ask'}
               onClick={() => setActiveTab('ask')}
             >
@@ -159,7 +166,9 @@ const App = () => {
           </TabBar>
           
           <Box padding="8px 16px">
-            {activeTab === 'ask' ? (
+            {activeTab === 'agent' ? (
+              <AgentPanel engine={engine} user={data.me} />
+            ) : activeTab === 'ask' ? (
               <NLQueryPanel engine={engine} user={data.me} />
             ) : activeTab === 'data_selection' ? (
               <>
