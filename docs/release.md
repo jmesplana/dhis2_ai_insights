@@ -37,6 +37,6 @@ Full flow: upgrade from 1.2.4, delete a synthetic 1.2.4 key and keep unrelated s
 
 Route behavior found on 2.40.12 and 2.42.7.1: an update that omits the `auth` secret erases it. The default timeout is 5 seconds. A 30 second answer failed with the default and succeeded at 60 seconds (tested on 2.40.12). The administrator instructions cover both.
 
-Not yet tested: a real OpenAI key, Azure and hosted Ollama Routes, and servers using other calendars. The app declares DHIS2 2.40 to 2.43. Raise `maxDHIS2Version` in d2.config.js after testing a newer release.
+Not yet tested: a real OpenAI key, a real Azure resource, hosted Ollama Routes, and servers using other calendars. The app declares DHIS2 2.40 to 2.43. Raise `maxDHIS2Version` in d2.config.js after testing a newer release.
 
 Known advisory: i18next below 26.3.4 (moderate) comes from @dhis2/d2-i18n, which pins version 10. It needs an update from DHIS2.

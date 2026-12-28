@@ -8,7 +8,7 @@ AI Insights helps programme managers, data analysts and M&E staff explore DHIS2 
 
 - [Features](#features)
 - [Install](#install)
-- [Set up AI](#set-up-ai): [local models](#option-a-local-models-with-ollama) or [hosted models](#option-b-hosted-models)
+- [Set up AI](#set-up-ai): [local models](#option-a-local-models-with-ollama), [hosted models](#option-b-hosted-models) or [Azure AI Foundry](#option-c-azure-ai-foundry)
 - [Give users access](#give-users-access)
 - [Use the app](#use-the-app)
 - [Data sharing](#data-sharing)
@@ -65,7 +65,7 @@ One administrator chooses the AI service and model for everyone. The **AI Config
 | --- | --- | --- |
 | Where data is processed | On each user's own computer | By the service you choose |
 | API key | None | One, stored encrypted in DHIS2 |
-| Setup | Ollama and the model on every computer | Two DHIS2 Routes, once |
+| Setup | Ollama and the model on every computer | DHIS2 Routes, once |
 | Cost | Free | Charged by the provider |
 | Good for | Trials and sensitive data | Many users and stronger models |
 
@@ -102,6 +102,8 @@ One administrator chooses the AI service and model for everyone. The **AI Config
 
 ### Option B: hosted models
 
+These steps are for OpenAI and Anthropic. For Azure see [Option C](#option-c-azure-ai-foundry).
+
 The API key is stored on the DHIS2 server in a [Route](https://docs.dhis2.org/en/develop/using-the-api/dhis-core-version-242/route.html). Browsers never receive it.
 
 **1. Get an API key** from [OpenAI](https://platform.openai.com/api-keys) or [Anthropic](https://console.anthropic.com/settings/keys). API use is billed separately from a ChatGPT or Claude subscription.
@@ -117,7 +119,7 @@ The script asks for your DHIS2 login and the API key. The key stays hidden as yo
 
 To change a key, run the script again. **Do not edit these Routes elsewhere.** DHIS2 erases the stored key whenever a Route is saved without it, and gives no warning.
 
-For Azure AI Foundry, a shared Ollama server or manual setup, see the [administrator reference](docs/admin-reference.md).
+For a shared Ollama server or manual setup, see the [administrator reference](docs/admin-reference.md).
 
 **3. Choose the service.** Open **AI Insights → AI Configuration** and select the provider.
 
@@ -132,6 +134,47 @@ For Azure AI Foundry, a shared Ollama server or manual setup, see the [administr
 **6. Confirm sharing.** Before the first question in each session, users confirm in the red message that they may share the selected data.
 
 ![The sharing confirmation](docs/images/hosted-consent.png)
+
+### Option C: Azure AI Foundry
+
+Use this if your organization runs its AI models in Microsoft Azure. The key is stored in a DHIS2 Route, as in Option B.
+
+**1. Deploy a model.** In the [Foundry portal](https://ai.azure.com), open or create a project and deploy a chat model. Note three things:
+
+| What | Example | Where to find it |
+| --- | --- | --- |
+| Resource name | `my-resource` | The first part of the endpoint, `https://my-resource.services.ai.azure.com` or `https://my-resource.openai.azure.com` |
+| Deployment name | `my-gpt-deployment` | The name you gave the model when you deployed it. It can differ from the model's own name |
+| API key | | With the endpoint, on the project or deployment page |
+
+Check the deployment type and region too. They decide where Azure processes your data.
+
+**2. Create the Route.** Download this repository, open a terminal in its folder and run the line that matches your model, with your DHIS2 address:
+
+```bash
+# GPT and other models that use the OpenAI chat format
+python3 scripts/setup-ai-route.py azure https://dhis2.example.org
+
+# Claude models
+python3 scripts/setup-ai-route.py azure-claude https://dhis2.example.org
+```
+
+The script asks for the resource name, deployment name, DHIS2 login and key. It then sends one short test message, which may cost a small amount. "Key accepted" means it worked.
+
+**3. Enter the deployment.** Open **AI Insights → AI Configuration** and select **Azure AI Foundry**, or **Azure AI Foundry · Claude** for Claude models. Select **Enter name manually** and type the deployment name.
+
+![AI Configuration for Azure AI Foundry](docs/images/azure-config.png)
+
+**Load list** does not work with an API key alone, because Azure needs separate permission to list deployments. To set that up, see the [administrator reference](docs/admin-reference.md#hosted-provider-reference).
+
+**4.** Select **Test connection**, then **Save for organization**. Users confirm sharing before their first question, as in Option B.
+
+| Azure error | What to check |
+| --- | --- |
+| 401 | The key belongs to this resource and was copied in full |
+| 403 | The resource's network rules allow your DHIS2 server |
+| 404 | The resource and deployment names are correct, and you chose the right type, GPT or Claude |
+| 429 | The deployment's usage limit has been reached. Raise its quota or wait |
 
 ## Give users access
 
