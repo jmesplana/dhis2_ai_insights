@@ -31,7 +31,7 @@ Chrome tests of the production ZIP on local Docker servers with the DHIS2 Sierra
 
 The 2.41 server stopped during its first analytics build, before the app opened. The complete run was repeated and passed.
 
-After these runs the page was widened, maps were changed to open on child units when a location has no boundary, and map labels were kept on one line. Those changes were checked on 2.43.3 only, at widths from 600 to 2560 pixels.
+After these runs the page was widened, maps were changed to open on child units when a location has no boundary, the date comparison tools were added to maps in chat, and map labels were kept on one line. Those changes were checked on 2.43.3 only, at widths from 600 to 2560 pixels.
 
 Full flow: upgrade from 1.2.4, delete a synthetic 1.2.4 key and keep unrelated storage, load models only on request, test and save the configuration, read-only sharing on the new key, 403 on settings changes by ordinary users, hierarchy limited to the user's district, consent before chat, chat through the Route, a 403 without fallback for a user without the Route authority, and a tracker dashboard.
 

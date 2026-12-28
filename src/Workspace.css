@@ -297,6 +297,7 @@
   color: #212934; border-radius: 4px; min-width: 0; max-width: 100%;
 }
 .data-map button { color: #1565c0; cursor: pointer; padding-inline: 12px }
+.data-map button:disabled { cursor: not-allowed }
 .map-toolbar select:first-child { flex: 1 1 160px }
 .map-explorer { container-type: inline-size; background: #fff; min-width: 0 }
 .map-explorer:fullscreen { overflow: auto; padding: 16px; box-sizing: border-box }

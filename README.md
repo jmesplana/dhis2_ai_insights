@@ -23,7 +23,7 @@ AI Insights helps programme managers, data analysts and M&E staff explore DHIS2 
 | **Compare child units** | See each child unit side by side in charts, tables and maps | No |
 | **Maps** | Color your organization units by value, with names or values as labels | No |
 | **Map timeline** | Step or play through the periods on one consistent scale | No |
-| **Map comparison** | Two dates side by side, a change map, or every month in a grid. In the dashboard, open **Map View** with a period of several months | No |
+| **Map comparison** | Two dates side by side, a change map, or every month in a grid. Works in the dashboard and in chat when the selection has several periods, such as **Last 12 Months** | No |
 | **Location details** | Trend, change, rank and reporting completeness for a selected area | No |
 | **Data checks** | Calculated changes, missing periods and unusual values, worked out by the app and not by the AI model | No |
 | **AI chat** | Ask about trends, gaps and comparisons. Answers appear as they are written and can be stopped. On DHIS2 2.40 and 2.41, answers from hosted models appear all at once | Yes |

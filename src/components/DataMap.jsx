@@ -13,9 +13,10 @@ function Explorer({ result, measure, measureName, periods, periodName, view, upd
   const { locations, rows } = result
   const frames = useMemo(() => buildFrames(rows, measure, periods, locations), [rows, measure, periods, locations])
   const multi = periods.length > 1
-  const { selected = '', period, baseline, mode = 'timeline', labels = 'Names', outlines = true, osm = false,
+  const { selected = '', period, baseline, labels = 'Names', outlines = true, osm = false,
     method = 'equal', palette = 'blue', direction = 'contrast', absolute = false,
     custom = '', thresholds = '-20, -5, 5, 20', speed = 1 } = view
+  const mode = multi && view.mode || 'timeline'
   const [playing, setPlaying] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const root = useRef(null)
@@ -72,8 +73,8 @@ function Explorer({ result, measure, measureName, periods, periodName, view, upd
 
   return <div ref={root} className={'map-explorer' + (dashboard ? ' dashboard-map' : '')}>
     <div className="map-toolbar map-modes">
-      {dashboard && multi && Object.entries(modes).map(([id, label]) =>
-        <button key={id} aria-pressed={id === mode} onClick={() => {
+      {Object.entries(modes).map(([id, label]) =>
+        <button key={id} disabled={!multi} aria-pressed={id === mode} onClick={() => {
           setPlaying(false)
           patch({ mode: id })
         }}>{label}</button>)}
@@ -212,7 +213,7 @@ export default function DataMap({ engine, data, observations, view, setView, das
       result.error ? <p role="alert">{result.error} <button onClick={() => setRetry(retry + 1)}>Retry</button></p> :
       !result.locations.length ? <p role="status">No accessible geometry for these units.{single && !children && ' Try Map child units.'}</p> :
       <>
-        {dashboard && periods.length < 2 && <small>To compare dates, choose a period with several months, such as Last 12 Months.</small>}
+        {periods.length < 2 && <small>This selection has one period. To use the timeline and compare dates, choose a longer period such as Last 12 Months in Select data.</small>}
         <Explorer result={result} measure={measure} measureName={measures.get(measure)}
           periods={periods} periodName={periodName} view={viewState} update={update}
           dashboard={dashboard} parentData={parentData} onAsk={onAsk} />
