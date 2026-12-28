@@ -49,7 +49,7 @@ You need:
 
 No special metadata is needed.
 
-1. Download the release ZIP.
+1. Download [AI-Insights-2.4.1.zip](https://github.com/jmesplana/dhis2_ai_insights/releases/download/v2.4.1/AI-Insights-2.4.1.zip). All versions are on the [releases page](https://github.com/jmesplana/dhis2_ai_insights/releases).
 2. In DHIS2 open **App Management**, upload the ZIP, then open **AI Insights** from the apps menu.
 3. Give people access to the app, as described in [Give users access](#give-users-access).
 

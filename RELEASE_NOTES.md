@@ -1,6 +1,6 @@
 # AI Insights 2.4.1 release notes
 
-Release candidate. Requires DHIS2 2.40 to 2.43.
+Requires DHIS2 2.40 to 2.43.
 
 ## Before you upgrade from 1.2.4
 
