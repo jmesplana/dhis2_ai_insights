@@ -1,222 +1,189 @@
+<img src="docs/app-hub/icon.png" alt="" width="72">
+
 # AI Insights for DHIS2
 
-AI Insights allows users to analyze DHIS2 health data using natural language queries. Healthcare professionals, data analysts, and decision-makers can ask questions in plain language to identify trends, compare performance across organization units, and generate actionable insights from their data.
+AI Insights helps programme managers, data analysts and M&E staff explore DHIS2 data with charts, tables and maps, and ask questions about it in plain language. Every answer comes with the DHIS2 values behind it, so you can check it.
 
-## Overview
+![An AI answer in AI Insights](docs/images/hosted-chat.png)
 
-This application connects directly to your DHIS2 instance and uses AI to help you understand your health data better. The app works by connecting to external AI services (OpenAI or locally-hosted Ollama) to interpret questions and analyze aggregate, event, and tracker data. AI Insights is generic and works with any DHIS2 instance and metadata structure.
+- [Features](#features)
+- [Install](#install)
+- [Set up AI](#set-up-ai): [local models](#option-a-local-models-with-ollama) or [hosted models](#option-b-hosted-models)
+- [Give users access](#give-users-access)
+- [Use the app](#use-the-app)
+- [Data sharing](#data-sharing)
+- [Troubleshooting](#troubleshooting)
 
-## Key Features
+## Features
 
-### 🤖 AI-Powered Conversational Analysis
-- Ask questions about your data in natural language using a WhatsApp-style chat interface
-- Have flowing conversations with AI about your data with follow-up questions
-- Receive insights based on selected data elements, indicators, and program indicators
-- Get contextual recommendations for health interventions and actions
-- Stream responses in real-time for immediate feedback
+| Feature | What it does | Needs AI |
+| --- | --- | --- |
+| **Data selection** | Pick an organization unit, period and measures from data sets, indicators, program indicators, event programs or tracker programs. Shortcuts for your own unit, its children and grandchildren | No |
+| **Dashboard** | Bar, line, pie and horizontal bar charts, value labels, and a sortable table | No |
+| **Compare child units** | See each child unit side by side in charts, tables and maps | No |
+| **Maps** | Color your organization units by value, with names or values as labels | No |
+| **Map timeline** | Step or play through the periods on one consistent scale | No |
+| **Map comparison** | Two dates side by side, a change map, or every month in a grid. In the dashboard, open **Map View** with a period of several months | No |
+| **Location details** | Trend, change, rank and reporting completeness for a selected area | No |
+| **Data checks** | Calculated changes, missing periods and unusual values, worked out by the app and not by the AI model | No |
+| **AI chat** | Ask about trends, gaps and comparisons. Answers appear as they are written and can be stopped. On DHIS2 2.40 and 2.41, answers from hosted models appear all at once | Yes |
+| **Ask AI from a map** | Prepares a question about a trend, declines, gaps, low values or similar areas for you to review and send | Yes |
+| **Source data** | Chart, table and map of the DHIS2 values under each answer | With chat, or on its own using **Show chart**, **Show table** and **Show map** |
+| **Export** | Copy or download charts and maps as PNG, copy an answer, or download it as an HTML report | Reports only |
+| **Choice of AI service** | Local Ollama, OpenAI, Anthropic, Azure AI Foundry or your own Ollama server, set once for the whole organization | |
 
-### 📊 Interactive Data Visualization Dashboard
-- View your data in customizable charts and graphs
-- Toggle between different visualization types (bar, line, pie, horizontal bar charts)
-- Compare data across different periods with sortable tabular views
-- Multi-organization unit analysis with comparative visualizations
-- Time-series analysis for trend identification
+![Dashboard with three measures](docs/images/dashboard.png)
 
-### 📝 Advanced Report Generation
-- Export AI responses as downloadable HTML reports that can be printed or saved as PDF
-- Create email-ready summaries for stakeholders and team members
-- Document insights for presentations, meetings, and SITREPs
-- Generate management reports with AI-powered recommendations
+![Comparing two months on a map](docs/app-hub/compare.png)
 
-### 🌐 Flexible AI Providers
-- **OpenAI Integration**: Use GPT-4 and other OpenAI models with your API key
-- **Local Ollama Support**: Deploy locally with Ollama for offline use and complete data privacy
-- **Network Proxy**: Included proxy server for network-restricted environments
-- Configure models, temperature, and token limits to suit your needs
+The [user guide](docs/user-guide.md) covers each feature in detail.
 
-### 🏥 Multi-Organization Unit Support
-- Analyze individual facilities or entire hierarchies
-- Compare performance across child organization units
-- Special prompts for multi-org unit comparative analysis
-- Automatic name resolution for organization units (no more UIDs in reports)
+## Install
 
-## Use Cases
+You need:
 
-### Health Program Monitoring
-- "What's the vaccination coverage trend for the selected period?"
-- "Analyze these maternal health indicators and suggest focus areas"
-- "Summarize the key observations from this nutrition data"
-- "Which organization units are performing best and worst?"
-- "Show me all districts with high cases of the selected indicators"
+- DHIS2 2.40 to 2.43
+- an account that can install apps
+- up-to-date analytics tables
+- boundaries or coordinates on your organization units, for maps only
 
-### Comparative Analysis
-- "Compare performance across all child organization units"
-- "Identify which facilities need immediate attention"
-- "Rank the organization units by performance"
-- "What are the main differences between organization units?"
-- "Highlight organization units that are outliers"
+No special metadata is needed.
 
-### Data Interpretation & Insights
-- "Explain the patterns in this indicator data"
-- "What insights can you provide about these health metrics?"
-- "Identify trends, compare performance across organization units"
-- "Analyze anomalies or outliers in this dataset"
-- "What emergent trends should I be aware of?"
+1. Download the release ZIP.
+2. In DHIS2 open **App Management**, upload the ZIP, then open **AI Insights** from the apps menu.
+3. Give people access to the app, as described in [Give users access](#give-users-access).
 
-### Report Preparation & Communication
-- "Create a summary of these findings for my stakeholders"
-- "Generate a SITREP based on this data"
-- "Create an email to share these findings with my team"
-- "Provide a summary of this health data for decision makers"
-- "Generate a comparative analysis across all locations"
+Charts, tables and maps work straight away. AI chat stays off until an administrator sets it up.
 
-## Getting Started
+**Upgrading from 1.2.4:** revoke any OpenAI key used in that version, because it was kept in browser storage. The new version deletes the old key from each browser when the app opens. It does not support DHIS2 2.39.
 
-This project was bootstrapped with [DHIS2 Application Platform](https://github.com/dhis2/app-platform).
+## Set up AI
 
-### Prerequisites
-- A running DHIS2 instance (v2.35 or later)
-- For OpenAI: An internet connection and OpenAI API key
-- For local models: Ollama installed with your preferred models
+One administrator chooses the AI service and model for everyone. The **AI Configuration** button appears only for accounts with the `ALL` authority or the app's own `AI_INSIGHTS_CONFIGURE` authority. A role called "Superuser" does not always include `ALL`.
 
-## Installation Options
+| | Local models (Ollama) | Hosted models |
+| --- | --- | --- |
+| Where data is processed | On each user's own computer | By the service you choose |
+| API key | None | One, stored encrypted in DHIS2 |
+| Setup | Ollama and the model on every computer | Two DHIS2 Routes, once |
+| Cost | Free | Charged by the provider |
+| Good for | Trials and sensitive data | Many users and stronger models |
 
-### From Built Package:
-1. Download the `.zip` file from the build/bundle directory
-2. Log in to your DHIS2 instance as an administrator
-3. Go to App Management
-4. Click "Upload App" and select the downloaded zip file
+### Option A: local models with Ollama
 
-### Development Setup:
-1. Clone the repository
-2. Run `yarn install` to install dependencies
-3. Configure your DHIS2 server in `.env.development`
-4. Run `yarn start` for development mode
+**On each computer that will use AI chat:**
 
-## Available Scripts
-
-In the project directory, you can run:
-
-### `yarn start`
-
-Runs the app in the development mode.<br />
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
-
-### `yarn test`
-
-Launches the test runner and runs all available tests found in `/src`.<br />
-
-### `yarn build`
-
-Builds the app for production to the `build` folder.<br />
-A deployable `.zip` file can be found in `build/bundle`!
-
-### `yarn deploy`
-
-Deploys the built app in the `build` folder to a running DHIS2 instance.<br />
-You must run `yarn build` before running `yarn deploy`.
-
-## How to Use DHIS2 AI Insights
-
-### Initial Setup
-
-1. After installation, open the app from your DHIS2 dashboard
-2. Navigate to the Settings panel by clicking the "Settings" button
-3. Choose your AI provider:
-   - **OpenAI**: Enter your API key and select model
-   - **Ollama**: Configure server URL and select installed model
-4. Save your settings
-
-### Data Selection
-
-1. Go to the "Data Selection" tab
-2. Follow the step-by-step process:
-   - Select an organization unit (individual facility, user org unit, or hierarchy)
-   - Choose a data type (aggregate, indicator, or program indicator)
-   - Select specific data elements to analyze
-3. Select a time period for analysis (e.g., last month, this quarter, etc.)
-4. Click "Analyze Data with AI" to proceed to the insights
-
-### Getting AI Insights
-
-1. In the AI Insights tab, you'll see a WhatsApp-style chat interface
-2. Type your question or select from suggested prompts (including special multi-org unit prompts)
-3. Click "Send" to submit your query (or use Ctrl+Enter)
-4. Watch responses stream in real-time as the AI analyzes your data
-5. Download any response as an HTML report using the download button
-6. Ask follow-up questions to have flowing conversations with the AI
-7. Use the "Clear Chat" button to start fresh conversations
-8. Resize the chat window by dragging the bottom edge up or down
-
-### Using the Dashboard
-
-1. Switch to the "Data Dashboard" tab to view visualizations
-2. Choose from different chart types (bar, line, pie, horizontal bar)
-3. Toggle between chart and table views
-4. Sort table data by clicking column headers
-5. View multi-organization unit breakdowns when child units are included
-6. Visualizations automatically update based on your selected data
-7. Time-series data is automatically sorted chronologically for trend analysis
-
-### Using Ollama (Local Models)
-
-If you're using Ollama for local AI processing:
-
-1. Install Ollama on your computer (from [ollama.ai](https://ollama.ai))
-2. Pull a model (e.g., `ollama pull llama3`)
-3. Run Ollama locally (`ollama serve`)
-4. If running on the same machine as DHIS2, use http://localhost:11434 as server URL
-5. For network-restricted environments, use the included proxy:
+1. Install [Ollama](https://ollama.com/download).
+2. Download a model, for example:
+   ```bash
+   ollama pull gemma3:4b
    ```
-   cd ollama-proxy
-   npm install
-   npm start
+3. Allow your DHIS2 address to use Ollama. Skip this if DHIS2 runs on `localhost`. On a Mac, run this with your own address, then quit and reopen Ollama:
+   ```bash
+   launchctl setenv OLLAMA_ORIGINS "https://dhis2.example.org"
    ```
-   Then configure the app to use http://localhost:3000 as server URL
+   For Windows and Linux see the [Ollama FAQ](https://docs.ollama.com/faq). List only your own address and avoid `*`.
+4. To make sure Ollama never uses its cloud models, set `OLLAMA_NO_CLOUD=1` in the same way.
 
-### Best Practices for AI Queries
+**In DHIS2, once:**
 
-- Be specific about what data aspects you want insights on
-- Keep questions focused on the selected data elements
-- Ask for specific recommendations when needed
-- Try different questions to explore your data from multiple angles
-- Use multi-org unit specific prompts when comparing facilities
-- Ask follow-up questions to dive deeper into interesting findings
+1. Open **AI Insights → AI Configuration**. **Ollama (local)** is already selected.
 
-### Example Queries
+   ![AI Configuration with a local model](docs/images/local-config.png)
 
-#### General Analysis
-- "What are the main trends in this data?"
-- "Analyze trends in the selected data over time"
-- "Identify anomalies or outliers in this dataset"
-- "What insights can you provide about this data?"
+2. Choose the model you downloaded. Select **Refresh list** if it is missing. Your browser may ask to allow local network access.
+3. Select **Test connection** and wait for "The model responded successfully".
 
-#### Comparative Analysis (Multi-Org Units)
-- "Which organization units are performing best and worst?"
-- "Compare performance across all child organization units"
-- "Identify which facilities need immediate attention"
-- "Rank the organization units by performance"
+   ![A successful connection test](docs/images/local-test.png)
 
-#### Report Generation
-- "Create a SITREP based on this data"
-- "Generate an email to share these findings with my team"
-- "Provide a summary of this health data for decision makers"
-- "Create a comparative analysis across all locations"
+4. Select **Save for organization**. Other users get the setting when they reload, and each needs the same model on their computer.
 
-### Chat Interface Features
+   ![Chat with a local model](docs/images/local-chat.png)
 
-- **Resizable Window**: Drag the bottom edge to resize the chat area
-- **Keyboard Shortcuts**: Use Ctrl+Enter to send messages quickly
-- **Real-time Streaming**: Watch responses appear in real-time
-- **Conversation History**: Previous messages are maintained during your session
-- **Download Reports**: Click the download button on any AI response to get an HTML report
+### Option B: hosted models
 
-## Learn More
+The API key is stored on the DHIS2 server in a [Route](https://docs.dhis2.org/en/develop/using-the-api/dhis-core-version-242/route.html). Browsers never receive it.
 
-- [DHIS2 Application Platform Documentation](https://platform.dhis2.nu/)
-- [DHIS2 Application Runtime Documentation](https://runtime.dhis2.nu/)
-- [React documentation](https://reactjs.org/)
+**1. Get an API key** from [OpenAI](https://platform.openai.com/api-keys) or [Anthropic](https://console.anthropic.com/settings/keys). API use is billed separately from a ChatGPT or Claude subscription.
+
+**2. Create the Routes.** Download this repository, open a terminal in its folder and run one of these with your DHIS2 address. You need Python 3 and a DHIS2 account with `ALL`.
+
+```bash
+python3 scripts/setup-ai-route.py openai https://dhis2.example.org
+python3 scripts/setup-ai-route.py anthropic https://dhis2.example.org
+```
+
+The script asks for your DHIS2 login and the API key. The key stays hidden as you paste it. "Key accepted" means it worked. If DHIS2 rejects the address, add the provider's address to `route.remote_servers_allowed` in `dhis.conf`.
+
+To change a key, run the script again. **Do not edit these Routes elsewhere.** DHIS2 erases the stored key whenever a Route is saved without it, and gives no warning.
+
+For Azure AI Foundry, a shared Ollama server or manual setup, see the [administrator reference](docs/admin-reference.md).
+
+**3. Choose the service.** Open **AI Insights → AI Configuration** and select the provider.
+
+![AI Configuration with a hosted provider](docs/images/hosted-config.png)
+
+**4. Choose a model.** Select **Load list**, then pick a chat model. The list can include models that do not support chat.
+
+**5.** Select **Test connection**, then **Save for organization**. The test sends a short sample message without your data and may cost a small amount.
+
+![A successful test of a hosted model](docs/images/hosted-test.png)
+
+**6. Confirm sharing.** Before the first question in each session, users confirm in the red message that they may share the selected data.
+
+![The sharing confirmation](docs/images/hosted-consent.png)
+
+## Give users access
+
+| To do this | A user needs |
+| --- | --- |
+| Open the app and use charts, tables and maps | Access to the AI Insights app, permission to view the data, and an assigned organization unit |
+| Use AI chat with a local model | Ollama and the chosen model on their computer |
+| Use AI chat with a hosted model | The `AI_CHAT_RUN` authority in one of their roles |
+| Change the AI configuration | `ALL`, or `AI_INSIGHTS_CONFIGURE` for the first setup. For later changes by others see [how settings are stored](docs/admin-reference.md#how-settings-are-stored) |
+
+Add authorities under **Users → User roles**. DHIS2 only lets you grant authorities you hold yourself, so use an account with `ALL`. The organization unit tree starts at each user's assigned units.
+
+**Save the AI configuration soon after installing.** Until then DHIS2 lets any user of the app create the empty settings entry. See the [administrator reference](docs/admin-reference.md#how-settings-are-stored).
+
+## Use the app
+
+1. In **Select data**, choose the organization unit, data type, source and period, then tick one or more measures.
+
+   ![Selecting data](docs/images/select.png)
+
+2. Select **View dashboard** for charts, a table and maps, or **Open chat** to ask questions.
+3. In chat, pick a suggestion or type a question, then press Enter. Check the answer against the source data below it.
+4. Use the buttons under an answer to copy it, download a report, or save the chart.
+
+**Last 12 Months** means the last 12 complete months. Choose **This Month** for the month in progress. Event and tracker programs list numeric measures only.
+
+## Data sharing
+
+- **Charts, tables and maps** use DHIS2 only.
+- **Local Ollama** receives your question and the selected data on your own computer.
+- **OpenAI, Anthropic, Azure AI Foundry or hosted Ollama** receive your question, up to three previous messages, selected values and summaries, measure and organization unit names or IDs, and periods. DHIS2 also sends the username of the person asking, including when an administrator lists models or tests the connection.
+- **OpenStreetMap** is off by default. Turning on **OSM Light** in a map shares the visible area, your IP address and the site address, but no DHIS2 values.
+
+Share only what your organization permits. Free text and small groups can identify people.
+
+## Troubleshooting
+
+| Problem | What to try |
+| --- | --- |
+| No **AI Configuration** button | Your account lacks `ALL` and `AI_INSIGHTS_CONFIGURE`. Sign in again after a role change |
+| **AI unavailable** | Settings may be editable by everyone. See [how settings are stored](docs/admin-reference.md#how-settings-are-stored) |
+| "Cannot reach localhost:11434" | Start Ollama, allow your DHIS2 address and allow local network access in the browser |
+| The model is unavailable on this computer | Run `ollama pull` with the configured model name |
+| A hosted request fails for one user | Give their role `AI_CHAT_RUN` |
+| A hosted request fails for everyone | Run the setup script again. The key may have been erased, expired or run out of credit |
+| Answers stop after a few seconds | Set `responseTimeoutSeconds` on the Route to 60. The script does this for you |
+| "No values were reported" or a missing table | Try another period, or ask an administrator to update the analytics tables |
+
+## Support
+
+Report problems and ask questions through [GitHub issues](https://github.com/jmesplana/dhis2_ai_insights/issues). Leave out patient data, credentials and server addresses.
 
 ## Credits
 
-Developed by John Mark Esplana
+Developed by John Mark Esplana. AI coding tools wrote a substantial part of version 2.4, including the provider migration, chat, streaming, map interfaces, bug fixes, setup script, automated tests, app icon and documentation. See the [release guide](docs/release.md) for build and verification steps.

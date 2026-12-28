@@ -135,30 +135,3 @@ export const formatValue = (value, valueType) => {
     
     return periodMap[period] || period
   }
-  
-  /**
-   * Format a file size
-   * @param {number} bytes - Size in bytes
-   * @returns {string} Formatted file size
-   */
-  export const formatFileSize = (bytes) => {
-    if (bytes === 0) return '0 Bytes'
-    
-    const k = 1024
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB']
-    const i = Math.floor(Math.log(bytes) / Math.log(k))
-    
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
-  }
-  
-  /**
-   * Truncate text to a specific length
-   * @param {string} text - Text to truncate
-   * @param {number} maxLength - Maximum length
-   * @returns {string} Truncated text
-   */
-  export const truncateText = (text, maxLength = 100) => {
-    if (!text || text.length <= maxLength) return text
-    
-    return text.substring(0, maxLength) + '...'
-  }

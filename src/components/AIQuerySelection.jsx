@@ -1,664 +1,293 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { 
-  Card, 
-  TextAreaField, 
-  Button, 
-  CircularLoader,
-  NoticeBox,
-  Box,
-  Chip,
-  ButtonStrip,
-  Divider,
-  Tooltip
-} from '@dhis2/ui'
-import { IconArrowRight24, IconDownload24, IconInfo24, IconVisualizationColumn24 } from '@dhis2/ui-icons'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useConfig } from '@dhis2/app-runtime'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { IconArrowDown16, IconArrowUp16, IconCopy16, IconDownload16, IconTable16, IconVisualizationLine16 } from '@dhis2/ui-icons'
 import { fetchDataForElements } from '../utils/dhis2Data'
-import { sendToAI } from '../utils/aiService'
+import { analyze, findings } from '../utils/analysis.js'
+import { toObservations } from '../utils/observations.js'
+import { getProvider } from '../services/ai/providers.js'
+import { sendToAI } from '../services/ai/client.js'
 import { generateWordReport } from '../utils/reportGenerator'
-import { getAIInfo } from '../utils/aiService'
+import { DataAttachment } from './DataAttachment.jsx'
 
-// Suggested prompts for users
-const suggestedPrompts = [
-  "Analyze trends in the selected data over time",
-  "Identify anomalies or outliers in this dataset",
-  "Compare the current period with previous periods",
-  "What insights can you provide about this data?",
-  "Suggest actions based on this data",
-  "Show me the key performance indicators",
-  "Provide a summary of this health data for decision makers",
-  "What emergent trends should I be aware of?",
-  "How does this data compare to regional benchmarks?",
-  "Create an email to share these findings with my team",
-  "Generate a SITREP based on this data",
-]
+const plugins = [remarkGfm]
+const Answer = React.memo(function Answer({ text }) {
+  return <div className="answer-body">
+    <ReactMarkdown remarkPlugins={plugins} skipHtml disallowedElements={['img']}>{text}</ReactMarkdown>
+  </div>
+})
 
-// Multi-org unit specific prompts (shown when child org units are included)
-const multiOrgUnitPrompts = [
-  "Which organization units are performing best and worst?",
-  "Show me all districts with high cases of the selected indicators",
-  "Compare performance across all child organization units",
-  "Identify which facilities need immediate attention",
-  "Rank the organization units by performance",
-  "Which areas show concerning trends that require intervention?",
-  "What are the main differences between organization units?",
-  "Highlight organization units that are outliers",
-  "Create a comparative analysis across all locations",
-  "Which organization units should be prioritized for support?",
-]
+const Sources = React.memo(function Sources({ observations, data, engine, visual, statistics, onAsk }) {
+  return <>
+    <strong className="source-label">Source data · DHIS2</strong>
+    <DataAttachment onAsk={onAsk} observations={observations} initial={visual} engine={engine} data={data} />
+    <details className="analysis-facts">
+      <summary>Calculated changes and data gaps</summary>
+      {statistics.map((series, index) => (
+        <div key={index}>
+          <strong>{series.measure} · {series.location}</strong>
+          <ul>{findings(series).map(line => <li key={line}>{line}</li>)}</ul>
+        </div>
+      ))}
+    </details>
+  </>
+})
 
-export const AIQuerySelection = ({
-  engine,
-  selectedDataElements,
-  selectedPeriod,
-  selectedOrgUnit,
-  selectedDataType,
-  user,
-  conversation: externalConversation,
-  setConversation: setExternalConversation,
-  dataSnapshot: externalDataSnapshot,
-  setDataSnapshot: setExternalDataSnapshot
-}) => {
-  const [query, setQuery] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const [response, setResponse] = useState(null)
-  const [error, setError] = useState(null)
-  const [isDragging, setIsDragging] = useState(false)
-  const [startY, setStartY] = useState(0)
-  const [chatHeight, setChatHeight] = useState(400) // Default height
-  const [aiInfo, setAIInfo] = useState(null) // AI provider info
-  const [streamingMessage, setStreamingMessage] = useState('') // For streaming text
-  const [isStreaming, setIsStreaming] = useState(false) // Track streaming state
-  const resizableChatRef = useRef(null)
-
-  // Use external state if provided, fallback to local state for backward compatibility
-  const conversation = externalConversation || []
-  const setConversation = setExternalConversation || (() => {})
-  const dataSnapshot = externalDataSnapshot || null
-  const setDataSnapshot = setExternalDataSnapshot || (() => {})
+export function AIQuerySelection({
+  settings, engine, selectedDataElements, selectedPeriod, selectedOrgUnit, selectedDataType,
+  conversation, setConversation, dataSnapshot, setDataSnapshot, consent, onConsent, onConnection, query, setQuery
+}) {
+  const [pendingQuestion, setPendingQuestion] = useState(null)
+  const [draft, setDraft] = useState('')
+  const [paused, setPaused] = useState(false)
+  const follow = useRef(true)
+  const streamed = useRef(false)
+  const request = useRef(null)
+  const [loading, setLoading] = useState('')
+  const [error, setError] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const external = settings && getProvider(settings.id).route
+  const { baseUrl } = useConfig()
+  const canSend = settings && (!external || consent)
+  const input = useRef(null)
+  const askFromMap = React.useCallback(question => {
+    setQuery(question)
+    requestAnimationFrame(() => input.current?.focus())
+  }, [setQuery])
+  const thread = useRef(null)
+  const active = useRef(true)
+  const observations = useMemo(() => toObservations(dataSnapshot), [dataSnapshot])
+  const statistics = useMemo(() => analyze(dataSnapshot, observations), [dataSnapshot, observations])
+  const unit = selectedOrgUnit.displayName || selectedOrgUnit.name || selectedOrgUnit.id
+  const names = selectedDataElements.map(item => item.displayName || item.name || item.id || item)
+  const period = selectedPeriod.replaceAll('_', ' ').toLowerCase()
+  const suggestions = [
+    'What stands out in these numbers?',
+    selectedOrgUnit.includeChildOrgUnits ? 'How do the facilities compare?' :
+      selectedPeriod === 'LAST_12_MONTHS' ? 'Which months had the biggest changes?' : 'Are there any gaps in the data?',
+    'Write a short summary for my team.'
+  ]
 
   useEffect(() => {
-    // Reset response when data selection changes
-    setResponse(null)
-    // Note: dataSnapshot is now managed by parent component
-  }, [selectedDataElements, selectedPeriod, selectedOrgUnit])
-
-  // Fetch AI provider info
-  useEffect(() => {
-    const info = getAIInfo()
-    setAIInfo(info)
-  }, [])
-
-  // Auto-scroll to bottom when conversation updates or streaming
-  useEffect(() => {
-    if (conversation.length > 0 || isStreaming) {
-      const chatContainer = document.getElementById('chat-messages')
-      if (chatContainer) {
-        chatContainer.scrollTop = chatContainer.scrollHeight
-      }
-    }
-  }, [conversation, isLoading, error, streamingMessage, isStreaming])
-
-  // Handle resize start - mouse
-  const handleMouseDown = (e) => {
-    e.preventDefault()
-    setIsDragging(true)
-    setStartY(e.clientY)
-  }
-
-  // Handle resize start - touch
-  const handleTouchStart = (e) => {
-    if (e.touches.length === 1) {
-      setIsDragging(true)
-      setStartY(e.touches[0].clientY)
-    }
-  }
-
-  // Handle resize drag
-  useEffect(() => {
-    const handleMouseMove = (e) => {
-      if (!isDragging) return
-      
-      const delta = e.clientY - startY
-      if (resizableChatRef.current) {
-        const newHeight = chatHeight + delta
-        // Apply min/max constraints
-        const constrainedHeight = Math.max(200, Math.min(newHeight, window.innerHeight * 0.8))
-        resizableChatRef.current.style.height = `${constrainedHeight}px`
-        setChatHeight(constrainedHeight)
-        setStartY(e.clientY)
-      }
-    }
-
-    const handleTouchMove = (e) => {
-      if (!isDragging || e.touches.length !== 1) return
-      
-      const delta = e.touches[0].clientY - startY
-      if (resizableChatRef.current) {
-        const newHeight = chatHeight + delta
-        // Apply min/max constraints
-        const constrainedHeight = Math.max(200, Math.min(newHeight, window.innerHeight * 0.8))
-        resizableChatRef.current.style.height = `${constrainedHeight}px`
-        setChatHeight(constrainedHeight)
-        setStartY(e.touches[0].clientY)
-      }
-    }
-
-    const handleMouseUp = () => {
-      setIsDragging(false)
-    }
-
-    const handleTouchEnd = () => {
-      setIsDragging(false)
-    }
-
-    if (isDragging) {
-      document.addEventListener('mousemove', handleMouseMove)
-      document.addEventListener('mouseup', handleMouseUp)
-      document.addEventListener('touchmove', handleTouchMove, { passive: false })
-      document.addEventListener('touchend', handleTouchEnd)
-      document.addEventListener('touchcancel', handleTouchEnd)
-    }
-
+    active.current = true
     return () => {
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
-      document.removeEventListener('touchmove', handleTouchMove)
-      document.removeEventListener('touchend', handleTouchEnd)
-      document.removeEventListener('touchcancel', handleTouchEnd)
+      active.current = false
+      request.current?.abort()
     }
-  }, [isDragging, startY, chatHeight])
-
-  const handleQueryChange = ({ value }) => {
-    setQuery(value)
+  }, [])
+  function jumpToLatest() {
+    follow.current = true
+    setPaused(false)
+    thread.current.scrollTop = thread.current.scrollHeight
   }
 
-  const handleQuerySubmit = async () => {
-    if (!query.trim()) return
-    
-    // Clear previous errors
-    setError(null)
-    
-    // Convert selectedDataElements to array if it's not already
-    const dataElementsArray = Array.isArray(selectedDataElements) ? selectedDataElements : [];
-    
-    if (!dataElementsArray || dataElementsArray.length === 0) {
-      setError('Please select at least one data element')
-      return
+  useEffect(() => {
+    if (!follow.current) return
+    const box = thread.current
+    if (loading || error) box.scrollTop = box.scrollHeight
+    else if (conversation.length && !conversation.at(-1).incomplete) {
+      const start = box.lastElementChild.offsetTop - 16
+      // Adding the chart should not move a reader back to the top of a long reply.
+      box.scrollTop = Math.max(streamed.current ? box.scrollTop : 0, start)
+      setPaused(box.scrollHeight - box.clientHeight - box.scrollTop >= 32)
     }
-    
-    if (!selectedOrgUnit) {
-      setError('Please select an organization unit')
-      return
-    }
-    
-    try {
-      setIsLoading(true)
-      setError(null)
-      
-      // Ensure we have the data elements as an array 
-      // The selectedDataElements could be an array of IDs from the Transfer component
-      const dataElementsArray = Array.isArray(selectedDataElements) ? selectedDataElements : [];
-      
-      console.log("Using data elements:", dataElementsArray);
-      console.log("Selected Period:", selectedPeriod, "Type:", typeof selectedPeriod);
-      console.log("Selected OrgUnit:", selectedOrgUnit, "Type:", typeof selectedOrgUnit);
-      
-      if (dataElementsArray.length === 0) {
-        setError('Please select at least one data element');
-        setIsLoading(false);
-        return;
-      }
-      
-      if (!selectedOrgUnit) {
-        setError('Please select an organization unit');
-        setIsLoading(false);
-        return;
-      }
-      
-      // Fetch data from DHIS2 if not already fetched
-      let data = dataSnapshot
-      if (!data) {
-        try {
-          // Use the data type passed from the parent component
-          const dataType = selectedDataType || 'aggregate';
-          
-          // Log to diagnose the issue
-          console.log("Fetching data with elements:", JSON.stringify(dataElementsArray));
-          console.log("Using data type:", dataType);
-          
-          data = await fetchDataForElements(
-            engine,
-            dataElementsArray,
-            selectedPeriod,
-            selectedOrgUnit,
-            dataType
-          )
-        } catch (err) {
-          console.error("Error fetching data:", err);
-          setError(`Error fetching data: ${err.message}`);
-          setIsLoading(false);
-          return;
+  }, [conversation, loading, draft, error])
+
+  async function submit(mode) {
+    if (request.current) return
+    const question = mode ? 'Show ' + mode : query.trim()
+    if (!question) return
+    if (!mode && !canSend) return
+    const controller = new AbortController()
+    const { signal } = controller
+    request.current = controller
+    streamed.current = false
+    follow.current = true
+    setPaused(false)
+    setDraft('')
+    setError('')
+    setFeedback('')
+    const pending = { role: 'user', content: question, local: Boolean(mode), time: Date.now() }
+    setPendingQuestion(pending)
+    setLoading('Reading DHIS2 data…')
+    let requesting = false
+    let partial = ''
+    let frame
+    const onText = text => {
+      partial = text
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = null
+        if (active.current && !signal.aborted) {
+          streamed.current = true
+          setDraft(partial)
         }
-        setDataSnapshot(data)
-      }
-      
-      // Add metadata about the query
-      const context = {
-        user: {
-          name: user.name,
-          username: user.username,
-          orgUnits: user.organisationUnits.map(ou => ou.name).join(', ')
-        },
-        dataElements: dataElementsArray, // Just pass the data element IDs
-        period: selectedPeriod,
-        orgUnit: {
-          id: selectedOrgUnit.id,
-          name: selectedOrgUnit.displayName || selectedOrgUnit.name || selectedOrgUnit.id,
-          displayName: selectedOrgUnit.displayName || selectedOrgUnit.name || selectedOrgUnit.id,
-          includeChildOrgUnits: selectedOrgUnit.includeChildOrgUnits,
-          path: selectedOrgUnit.path,
-          level: selectedOrgUnit.level,
-          isSpecial: selectedOrgUnit.isSpecial
-        },
-        multiOrgUnitMode: data && data.multiOrgUnitMode,
-        childOrgUnits: data && data.childOrgUnits ? data.childOrgUnits.map(ou => ({
-          id: ou.id,
-          name: ou.displayName || ou.name,
-          displayName: ou.displayName || ou.name,
-          path: ou.path,
-          level: ou.level,
-          parent: ou.parent,
-          organisationUnitGroups: ou.organisationUnitGroups || []
-        })) : []
-      }
-      
-      // Send to AI with streaming support
-      const newMessage = {
-        role: 'user',
-        content: query,
-        timestamp: new Date().toISOString()
-      }
-      
-      // Start streaming
-      setIsStreaming(true)
-      setStreamingMessage('')
-      
-      // Add user message to conversation immediately
-      setConversation([...conversation, newMessage])
-      
-      const result = await sendToAI(query, data, context, conversation, (chunk) => {
-        // Update streaming message as chunks arrive
-        setStreamingMessage(prev => prev + chunk)
       })
-      
-      // Streaming complete - add final AI message to conversation
-      setIsStreaming(false)
-      setStreamingMessage('')
-      
-      const aiMessage = {
-        role: 'assistant',
-        content: result.message,
-        timestamp: new Date().toISOString()
-      }
-      
-      setConversation([...conversation, newMessage, aiMessage])
-      setResponse(result)
-      setQuery('')
-    } catch (err) {
-      setError(`Error: ${err.message}`)
-      setIsStreaming(false)
-      setStreamingMessage('')
-    } finally {
-      setIsLoading(false)
     }
-  }
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && e.ctrlKey) {
-      handleQuerySubmit()
-    }
-  }
-
-  const handleClearConversation = () => {
-    setConversation([])
-    setResponse(null)
-  }
-
-  const handleSuggestedPromptClick = (prompt) => {
-    setQuery(prompt)
-  }
-  
-  const handleDownloadReport = async (message) => {
     try {
-      // Create context object for the report
-      const context = {
-        user: user,
-        dataElements: selectedDataElements,
-        period: selectedPeriod,
-        orgUnit: selectedOrgUnit
+      const data = dataSnapshot || await fetchDataForElements(
+        engine, selectedDataElements, selectedPeriod, selectedOrgUnit, selectedDataType, signal)
+      if (!active.current) return
+      signal.throwIfAborted()
+      if (!data.rows?.length) throw new Error('No values were reported. Try another period or organization unit.')
+      if (!dataSnapshot && !toObservations(data).length) throw new Error('DHIS2 did not return the expected analytics columns.')
+      setDataSnapshot(data)
+      let content = 'Here are the reported values for ' + unit + '.'
+      if (!mode) {
+        setLoading('Waiting for ' + settings.label + '…')
+        const context = {
+          dataElements: names, period: selectedPeriod, orgUnit: selectedOrgUnit,
+          multiOrgUnitMode: data.multiOrgUnitMode, childOrgUnits: data.childOrgUnits || []
+        }
+        requesting = true
+        const result = await sendToAI(engine, { ...settings, consent }, question, data, context,
+          conversation.filter(message => !message.local && !message.incomplete),
+          { signal, onText, baseUrl })
+        if (!active.current) return
+        signal.throwIfAborted()
+        onConnection(true)
+        content = result.message
       }
-      
-      // Show loading indicator
-      setIsLoading(true)
-      
-      // Generate and download Word document
-      await generateWordReport(message, context)
-      
-      // Hide loading indicator
-      setIsLoading(false)
-    } catch (error) {
-      console.error("Error generating report:", error)
-      setError(`Error generating report: ${error.message}`)
-      setIsLoading(false)
+      if (!mode) setQuery('')
+      setConversation([...conversation, pending, {
+        role: 'assistant', content, local: Boolean(mode), time: Date.now(),
+        visual: mode || (/\bmap\b/i.test(question) ? 'map' : /\btable\b/i.test(question) ? 'table' : 'chart')
+      }])
+    } catch (err) {
+      if (!active.current) return
+      if (partial) {
+        setConversation([...conversation, { ...pending, incomplete: true }, {
+          role: 'assistant', content: partial, time: Date.now(), incomplete: true,
+          stopped: signal.aborted
+        }])
+      }
+      if (!signal.aborted) {
+        if (requesting) onConnection(false)
+        setError(err.message || 'Unable to load this answer. Please try again.')
+      }
+    } finally {
+      cancelAnimationFrame(frame)
+      request.current = null
+      if (active.current) {
+        setDraft('')
+        setLoading('')
+      }
     }
   }
 
-  // Helper function to format selected data elements for display
-  const formatDataElementsDisplay = (elements) => {
-    if (!elements || elements.length === 0) return 'None selected'
-    
-    if (elements.length <= 3) {
-      return elements.map(el => el.displayName || el.id || el).join(', ')
-    } else {
-      const first = elements.slice(0, 2).map(el => el.displayName || el.id || el).join(', ')
-      return `${first} and ${elements.length - 2} more`
+  async function answerAction(item, index, copy) {
+    try {
+      if (copy) await navigator.clipboard.writeText(item.content)
+      else await generateWordReport(item, {
+        dataElements: selectedDataElements, period: selectedPeriod, orgUnit: selectedOrgUnit
+      })
+      setFeedback({ index, text: copy ? 'Answer copied' : 'Report prepared' })
+    } catch {
+      setFeedback({ index, text: copy ? 'Select the answer to copy it manually.' : 'Could not download the report.' })
     }
-  }
-
-  // Helper function to format period display
-  const formatPeriodDisplay = (period) => {
-    const periodMap = {
-      'THIS_MONTH': 'This Month',
-      'LAST_MONTH': 'Last Month', 
-      'THIS_QUARTER': 'This Quarter',
-      'LAST_QUARTER': 'Last Quarter',
-      'THIS_YEAR': 'This Year',
-      'LAST_YEAR': 'Last Year',
-      'LAST_12_MONTHS': 'Last 12 Months'
-    }
-    return periodMap[period] || period
   }
 
   return (
-    <div className="insights-container">
-      {/* Current Selection Summary */}
-      <Card style={{ marginBottom: '16px' }}>
-        <Box padding="12px 16px">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '24px', fontSize: '14px' }}>
-            <div>
-              <strong>Data:</strong> <span style={{ color: '#666' }}>{formatDataElementsDisplay(selectedDataElements)}</span>
-            </div>
-            <div>
-              <strong>Period:</strong> <span style={{ color: '#666' }}>{formatPeriodDisplay(selectedPeriod)}</span>
-            </div>
-            <div>
-              <strong>Org Unit:</strong> <span style={{ color: '#666' }}>
-                {selectedOrgUnit ? selectedOrgUnit.displayName || selectedOrgUnit.name || selectedOrgUnit.id : 'None selected'}
-                {selectedOrgUnit && selectedOrgUnit.includeChildOrgUnits && <span style={{ color: '#1976d2' }}> (+ child units)</span>}
-              </span>
-            </div>
-          </div>
-        </Box>
-      </Card>
-      
-      <div className="chat-container" style={{ flex: 1, minHeight: '600px' }}>
-        <div className="chat-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>AI Assistant</span>
-            {conversation.length > 0 && (
-              <span style={{
-                fontSize: '11px',
-                backgroundColor: 'rgba(255,255,255,0.2)',
-                color: 'white',
-                padding: '2px 6px',
-                borderRadius: '8px',
-                fontWeight: 'normal'
-              }}>
-                {conversation.length} messages
-              </span>
-            )}
-            {aiInfo && (
-              <span style={{
-                fontSize: '12px',
-                backgroundColor: aiInfo.provider === 'openai' ? '#10a37f' : '#ff6700',
-                color: 'white',
-                padding: '2px 6px',
-                borderRadius: '10px',
-                fontWeight: 'bold'
-              }}>
-                {aiInfo.provider === 'openai'
-                  ? `OpenAI: ${aiInfo.model}`
-                  : `Ollama: ${aiInfo.model}`}
-              </span>
-            )}
-          </div>
-          {conversation.length > 0 && (
-            <Button small onClick={handleClearConversation}>
-              Clear Chat
-            </Button>
-          )}
+    <section className="conversation surface" aria-label="Analysis chat">
+      <div className="conversation-head">
+        <div><strong>{unit}{selectedOrgUnit.includeChildOrgUnits && ' and child units'} · {period}</strong>
+          <div title={names.join(', ')}>{names[0]}{names.length > 1 && ' + ' + (names.length - 1) + ' more'}</div>
         </div>
-        
-        <div 
-          className="resizable-chat-area" 
-          ref={resizableChatRef}
-          style={{ height: `${chatHeight}px` }}
-        >
-          <div className="chat-messages" id="chat-messages">
-            {/* Welcome message when there's no conversation */}
-            {conversation.length === 0 && !isLoading && (
-              <div className="message-bubble message-ai">
-                <p>Hello! I'm your AI assistant. Ask me anything about your selected data.</p>
-                <div className="message-timestamp">
-                  {new Date().toLocaleTimeString()}
-                </div>
-              </div>
-            )}
-            
-            {/* Display conversation messages */}
-            {conversation.map((message, index) => (
-              <div 
-                key={index} 
-                className={`message-bubble ${message.role === 'user' ? 'message-user' : 'message-ai'}`}
-              >
-                {message.role === 'user' ? (
-                  <p>{message.content}</p>
-                ) : (
-                  <div className="ai-message-container">
-                    <div className="ai-message">
-                      <ReactMarkdown 
-                        components={{
-                          // Remove className prop to fix ReactMarkdown crash and reduce spacing
-                          p: ({node, ...props}) => <p style={{ marginBottom: '8px', marginTop: '0' }} {...props} />,
-                          div: ({node, ...props}) => <div {...props} />,
-                          span: ({node, ...props}) => <span {...props} />,
-                          br: () => <br />,
-                          // Handle headings with reduced spacing
-                          h1: ({node, ...props}) => <h1 style={{ marginBottom: '8px', marginTop: '16px' }} {...props} />,
-                          h2: ({node, ...props}) => <h2 style={{ marginBottom: '6px', marginTop: '12px' }} {...props} />,
-                          h3: ({node, ...props}) => <h3 style={{ marginBottom: '4px', marginTop: '8px' }} {...props} />,
-                          h4: ({node, ...props}) => <h4 style={{ marginBottom: '4px', marginTop: '8px' }} {...props} />,
-                          // Handle lists with reduced spacing
-                          ul: ({node, ...props}) => <ul style={{ marginBottom: '8px', marginTop: '0', paddingLeft: '16px' }} {...props} />,
-                          ol: ({node, ...props}) => <ol style={{ marginBottom: '8px', marginTop: '0', paddingLeft: '16px' }} {...props} />,
-                          li: ({node, ...props}) => <li style={{ marginBottom: '2px' }} {...props} />
-                        }}
-                      >
-                        {message.content}
-                      </ReactMarkdown>
-                    </div>
-                    
-                    {/* Actions for AI messages */}
-                    <div className="message-actions">
-                      <Tooltip content="Download as HTML report (can be printed or saved as PDF)">
-                        <Button
-                          small
-                          icon={<IconDownload24 />}
-                          onClick={() => handleDownloadReport(message)}
-                        >
-                          Download HTML Report
-                        </Button>
-                      </Tooltip>
-                    </div>
-                  </div>
-                )}
-                
-                {message.role === 'assistant' && message.recommendations && (
-                  <Box margin="16px 0 0 0" className="recommendations-container">
-                    <h4>Recommendations</h4>
-                    {message.recommendations.map((rec, i) => (
-                      <div key={i} className="recommendation-item">
-                        {rec}
-                      </div>
-                    ))}
-                  </Box>
-                )}
-                
-                <div className="message-timestamp">
-                  {new Date(message.timestamp).toLocaleTimeString()}
-                </div>
-              </div>
-            ))}
-            
-            {/* Streaming message */}
-            {isStreaming && streamingMessage && (
-              <div className="message-bubble message-ai">
-                <div className="ai-message-container">
-                  <div className="ai-message">
-                    <ReactMarkdown 
-                      components={{
-                        // Remove className prop and reduce spacing for streaming messages
-                        p: ({node, ...props}) => <p style={{ marginBottom: '8px', marginTop: '0' }} {...props} />,
-                        div: ({node, ...props}) => <div {...props} />,
-                        span: ({node, ...props}) => <span {...props} />,
-                        br: () => <br />,
-                        // Handle headings with reduced spacing
-                        h1: ({node, ...props}) => <h1 style={{ marginBottom: '8px', marginTop: '16px' }} {...props} />,
-                        h2: ({node, ...props}) => <h2 style={{ marginBottom: '6px', marginTop: '12px' }} {...props} />,
-                        h3: ({node, ...props}) => <h3 style={{ marginBottom: '4px', marginTop: '8px' }} {...props} />,
-                        h4: ({node, ...props}) => <h4 style={{ marginBottom: '4px', marginTop: '8px' }} {...props} />,
-                        // Handle lists with reduced spacing
-                        ul: ({node, ...props}) => <ul style={{ marginBottom: '8px', marginTop: '0', paddingLeft: '16px' }} {...props} />,
-                        ol: ({node, ...props}) => <ol style={{ marginBottom: '8px', marginTop: '0', paddingLeft: '16px' }} {...props} />,
-                        li: ({node, ...props}) => <li style={{ marginBottom: '2px' }} {...props} />
-                      }}
-                    >
-                      {streamingMessage}
-                    </ReactMarkdown>
-                  </div>
-                </div>
-                <div className="message-timestamp">
-                  Streaming... {new Date().toLocaleTimeString()}
-                </div>
-              </div>
-            )}
-            
-            {/* Loading indicator */}
-            {isLoading && !isStreaming && (
-              <div className="message-bubble message-ai" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <CircularLoader small />
-                <p>Analyzing your data...</p>
-              </div>
-            )}
-            
-            {/* Initial streaming indicator */}
-            {isStreaming && !streamingMessage && (
-              <div className="message-bubble message-ai" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <CircularLoader small />
-                <p>Thinking...</p>
-              </div>
-            )}
-            
-            {/* Error message */}
-            {error && (
-              <div className="message-bubble message-ai" style={{ backgroundColor: '#ffeded', borderLeft: '3px solid #d32f2f' }}>
-                <p><strong>Error:</strong> {error}</p>
-                <div className="message-timestamp">
-                  {new Date().toLocaleTimeString()}
-                </div>
-              </div>
-            )}
-          </div>
-          {/* Resize handle */}
-          <div 
-            className="resize-handle" 
-            onMouseDown={handleMouseDown}
-            onTouchStart={handleTouchStart}
-            title="Drag to resize chat area"
-          ></div>
-        </div>
-        
-        <div className="chat-input-area">
-          <Card>
-            <Box padding="16px">
-              <div className="query-input">
-                <TextAreaField
-                  label="What would you like to know about this data?"
-                  value={query}
-                  onChange={handleQueryChange}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Type your message here..."
-                  rows={2}
-                />
-                
-                <div className="query-button-container">
-                  <Button
-                    primary
-                    onClick={handleQuerySubmit}
-                    disabled={isLoading || !query.trim()}
-                    icon={<IconArrowRight24 />}
-                  >
-                    Send
-                  </Button>
-                </div>
-              </div>
-            </Box>
-          </Card>
-        </div>
+        {paused && <button className="jump-latest secondary" onClick={jumpToLatest}>
+          <IconArrowDown16 /> Latest
+        </button>}
+        {conversation.length > 0 && <button className="secondary" disabled={Boolean(loading)}
+          onClick={() => {
+            setPaused(false)
+            follow.current = true
+            setConversation([])
+            setDataSnapshot(null)
+            setQuery('')
+            setError('')
+            setFeedback('')
+          }}>Clear chat</button>}
       </div>
-      
-      {/* Suggested prompts as a separate scrollable section below the chat */}
-      <div className="suggested-prompts-container">
-        <Card>
-          <Box padding="16px">
-            <p style={{ marginBottom: '8px', fontSize: '14px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <IconInfo24 /> Suggested Questions:
-            </p>
-            <div className="suggested-prompts-grid">
-              {suggestedPrompts.slice(0, 6).map((prompt, index) => (
-                <div
-                  key={index}
-                  className="suggested-prompt-compact"
-                  onClick={() => handleSuggestedPromptClick(prompt)}
-                >
-                  {prompt}
-                </div>
-              ))}
-            </div>
-            
-            {/* Multi-org unit specific prompts */}
-            {selectedOrgUnit && selectedOrgUnit.includeChildOrgUnits && (
-              <div style={{ marginTop: '12px' }}>
-                <p style={{ marginBottom: '8px', fontSize: '14px', color: '#1976d2', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <IconVisualizationColumn24 /> Multi-Organization Unit Questions:
-                </p>
-                <div className="suggested-prompts-grid">
-                  {multiOrgUnitPrompts.slice(0, 6).map((prompt, index) => (
-                    <div
-                      key={`multi-${index}`}
-                      className="suggested-prompt-compact multi-org"
-                      onClick={() => handleSuggestedPromptClick(prompt)}
-                    >
-                      {prompt}
-                    </div>
-                  ))}
-                </div>
-              </div>
+      <div className="thread" role="log" aria-label="Messages" ref={thread}
+        onScroll={({ currentTarget: box }) => {
+          const atEnd = box.scrollHeight - box.clientHeight - box.scrollTop < 32
+          follow.current = atEnd
+          setPaused(!atEnd)
+        }}>
+        {!conversation.length && !loading && !error && (settings ? (
+          <div className="chat-intro">
+            <h3>What would you like to know?</h3>
+            <p>Choose a question to edit it, or type your own.</p>
+            {suggestions.map(prompt =>
+              <button className="secondary" key={prompt} onClick={() => {
+                setQuery(prompt)
+                input.current.focus()
+              }}>{prompt}</button>
             )}
-          </Box>
-        </Card>
+          </div>
+        ) : <div className="chat-intro"><h3>Explore your data</h3>
+          <p>Choose Show chart, Show table or Show map below.</p></div>)}
+        {conversation.map((item, i) => (
+          <article key={i} className={'bubble ' + item.role}>
+            <small>{item.role === 'user' ? 'You' : item.local ? 'DHIS2' : settings?.label} · {new Date(item.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>
+            {item.role === 'user' || item.local ? <p>{item.content}</p> :
+              <Answer text={item.content} />}
+            {item.incomplete && item.role === 'assistant' && <small>
+              {item.stopped ? 'Stopped' : 'Interrupted'} · Partial answer excluded from future questions.
+            </small>}
+            {item.visual && observations.length > 0 && <>
+              <Sources observations={observations} data={dataSnapshot} engine={engine}
+                visual={item.visual} statistics={statistics} onAsk={settings && !loading ? askFromMap : undefined} />
+            </>}
+            {item.role === 'assistant' && !item.local && !item.incomplete && <div className="answer-actions">
+              <button onClick={() => answerAction(item, i, true)}><IconCopy16 /> Copy answer</button>
+              <button onClick={() => answerAction(item, i, false)}><IconDownload16 /> Download report</button>
+              <span role="status">{feedback.index === i && feedback.text}</span>
+            </div>}
+          </article>
+        ))}
+        {loading && <div>
+          <article className="bubble user"><small>You</small><p>{pendingQuestion.content}</p></article>
+          <article className="bubble assistant pending" aria-busy="true">
+            <small role="status">{draft ? settings.label + ' · Generating…' : loading}</small>
+            {draft && <Answer text={draft} />}
+          </article>
+        </div>}
+        {error && <div role="alert">{error}</div>}
       </div>
-    </div>
+      <div className="composer">
+        <div className="quick-actions">
+          {['chart', 'table', 'map'].map(type => <button key={type} disabled={Boolean(loading)}
+            onClick={() => submit(type)}>{type === 'chart' ? <IconVisualizationLine16 /> : type === 'table' ? <IconTable16 /> : null} Show {type}</button>)}
+          <small>Uses DHIS2 only</small>
+        </div>
+        {settings && <>
+        {external && !consent && <label className="disclosure">
+          <input type="checkbox" checked={consent} onChange={event => onConsent(event.target.checked)} />
+          I am authorized to share my question, up to three previous messages, data samples, summaries,
+          identifiers, periods, organization unit details and my DHIS2 username with {settings.label} for this session.
+        </label>}
+        <form onSubmit={event => { event.preventDefault(); submit() }}>
+          <textarea rows="2" aria-label="Question" placeholder="Ask about your data…" ref={input}
+            disabled={Boolean(loading)} value={loading && !pendingQuestion.local ? '' : query} onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                submit()
+              }
+            }} />
+          {loading && !pendingQuestion.local ?
+            <button key="stop" type="button" className="secondary stop" onClick={event => {
+              event.preventDefault()
+              request.current?.abort()
+            }}>
+              <span aria-hidden="true" /> Stop generating
+            </button> :
+            <button key="send" className="action" disabled={Boolean(loading) || !canSend || !query.trim()}
+              type="submit"><IconArrowUp16 /> Send</button>}
+        </form>
+        <small>Questions and selected data go to {settings.label}. Check answers against the source data.</small>
+        </>}
+      </div>
+    </section>
   )
 }

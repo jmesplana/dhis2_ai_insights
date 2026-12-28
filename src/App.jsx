@@ -1,226 +1,149 @@
 import React, { useState, useEffect } from 'react'
 import { useDataEngine, useDataQuery } from '@dhis2/app-runtime'
-import { 
-  CenteredContent, 
-  CircularLoader, 
-  NoticeBox, 
-  Card,
-  Button,
-  Box,
-  Tab,
-  TabBar,
-  Divider
-} from '@dhis2/ui'
-import { IconVisualizationColumn24 } from '@dhis2/ui-icons'
-
+import { CenteredContent, CircularLoader, NoticeBox } from '@dhis2/ui'
 import './App.css'
+import './Workspace.css'
 import { AIQuerySelection } from './components/AIQuerySelection.jsx'
 import { SettingsPanel } from './components/SettingsPanel.jsx'
 import { DataDashboard } from './components/DataDashboard.jsx'
 import { DatasetSelector } from './components/DatasetSelector.jsx'
-import { getApiKeyFromStorage, isApiKeySet, getSettings } from './utils/storage'
+import { clearLegacyKey } from './utils/storage'
 
-// Query to retrieve current user's info and check connection
-const userQuery = {
-  me: {
-    resource: 'me',
-  },
+import { canInitializeConfiguration, loadConfiguration } from './services/ai/configuration.js'
+
+const userQuery = { me: { resource: 'me', params: { fields: 'id,authorities' } } }
+const views = {
+  data: ['Select data', 'Choose your data', 'Set the scope of your analysis, then select the measures you want to explore.'],
+  chat: ['Chat', 'Data chat', ''],
+  dashboard: ['Dashboard', 'Data dashboard', 'Explore the selected measures in charts and tables.']
 }
 
 const App = () => {
   const engine = useDataEngine()
   const { loading, error, data } = useDataQuery(userQuery)
-  const [activeTab, setActiveTab] = useState('data_selection')
+  const [view, setView] = useState('data')
   const [showSettings, setShowSettings] = useState(false)
-  const [selectedDataElements, setSelectedDataElements] = useState([])
-  const [selectedPeriod, setSelectedPeriod] = useState('THIS_MONTH') // Set default period
-  const [selectedOrgUnit, setSelectedOrgUnit] = useState(null)
-  const [selectedDataType, setSelectedDataType] = useState('aggregate') // Default data type
-  const [apiKeySet, setApiKeySet] = useState(false)
-  // Persistent chat state
+  const [selectedDataElements, setElements] = useState([])
+  const [selectedPeriod, setPeriod] = useState('THIS_MONTH')
+  const [selectedOrgUnit, setOrgUnit] = useState(null)
+  const [selectedDataType, setType] = useState('aggregate')
+  const [config, setConfig] = useState(null)
+  const [consent, setConsent] = useState(false)
+  const [connected, setConnected] = useState(null)
+  const me = data?.me
+  useEffect(() => {
+    if (!me) return
+    let active = true
+    loadConfiguration(engine, me).then(value => {
+      if (active) setConfig(value)
+    }).catch(() => {
+      if (active) setConfig({ unavailable: true, canEdit: canInitializeConfiguration(me) })
+    })
+    return () => { active = false }
+  }, [engine, me])
+  const [storageWarning, setStorageWarning] = useState(false)
+  const [query, setQuery] = useState('')
   const [conversation, setConversation] = useState([])
   const [dataSnapshot, setDataSnapshot] = useState(null)
 
-  useEffect(() => {
-    // Check if API configuration is set
-    const settings = getSettings() || {}
-    const isConfigured =
-      (settings.aiProvider === 'openai' && isApiKeySet()) ||
-      (settings.aiProvider === 'ollama' && settings.ollamaServerUrl && settings.ollamaModel)
-
-    setApiKeySet(isConfigured)
-  }, [showSettings])
-
-  // Reset conversation when data selection changes
+  useEffect(() => { setStorageWarning(!clearLegacyKey()) }, [])
   useEffect(() => {
     setConversation([])
     setDataSnapshot(null)
+    setQuery('')
   }, [selectedDataElements, selectedPeriod, selectedOrgUnit])
 
-  if (loading) {
-    return (
-      <CenteredContent>
-        <CircularLoader />
-        <p>Loading DHIS2 AI Insights...</p>
-      </CenteredContent>
-    )
-  }
+  if (loading) return <CenteredContent><CircularLoader /></CenteredContent>
+  if (error) return <NoticeBox error title="Unable to load AI Insights">{error.message}</NoticeBox>
 
-  if (error) {
-    return (
-      <CenteredContent>
-        <NoticeBox error title="Error loading application">
-          {error.message || 'Unknown error'}
-        </NoticeBox>
-      </CenteredContent>
-    )
+  const selection = { engine, selectedDataElements, selectedPeriod, selectedOrgUnit, selectedDataType }
+  const ready = Boolean(selectedDataElements.length && selectedOrgUnit)
+  const settings = config?.settings
+  const configure = showSettings && config?.canEdit
+  const status = !config ? 'Checking AI…' : config.unavailable || connected === false ? 'AI unavailable' :
+    !settings ? 'AI not configured' : connected ? 'AI connected' : 'AI configured'
+  const navigate = next => {
+    setShowSettings(false)
+    setView(next)
   }
-
-  if (!apiKeySet && !showSettings) {
-    return (
-      <CenteredContent>
-        <Card>
-          <div className="welcome-card">
-            <p>
-              This application uses artificial intelligence to help you analyze your DHIS2 data.
-              To get started, you need to configure your AI provider settings.
-            </p>
-            <p>
-              You can either connect to OpenAI's API with your API key or use a local Ollama instance
-              for processing data without sending it to external services.
-            </p>
-            <Button primary onClick={() => setShowSettings(true)}>
-              Configure Settings
-            </Button>
-          </div>
-        </Card>
-      </CenteredContent>
-    )
-  }
+  const openSettings = () => setShowSettings(true)
 
   return (
-    <div className="container">
-      <header className="header">
-        <Button 
-          small
-          onClick={() => setShowSettings(!showSettings)}
-        >
-          Settings
-        </Button>
+    <div className="workspace">
+      <header className="workspace-bar">
+        <div className="brand">
+          <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+            <rect width="34" height="34" rx="5" fill="#011e41" />
+            <g strokeWidth="4" strokeLinecap="round">
+              <path d="M10 24v-6m7 6V13" stroke="white" />
+              <path d="M24 24V8" stroke="#ee2435" />
+            </g>
+          </svg>
+          AI Insights <small>2.4</small>
+        </div>
+        <nav aria-label="Analysis">
+          {Object.entries(views).map(([id, [label]]) => (
+            <button key={id} disabled={id !== 'data' && !ready}
+              aria-current={!showSettings && view === id ? 'page' : undefined}
+              onClick={() => navigate(id)}>{label}</button>
+          ))}
+        </nav>
+        {config?.canEdit ? <button className="model-control" onClick={openSettings}
+          aria-current={configure ? 'page' : undefined}>
+          <span aria-hidden="true">⚙</span>AI Configuration
+        </button> : <span role="status" className={'ai-status' + (settings && connected !== false ? ' ready' : '')}>{status}</span>}
       </header>
-      
-      <Divider margin="0 0 8px 0" />
-      
-      {showSettings ? (
-        <SettingsPanel 
-          onClose={() => setShowSettings(false)} 
-          engine={engine}
-        />
-      ) : (
-        <>
-          <TabBar>
-            <Tab 
-              selected={activeTab === 'data_selection'} 
-              onClick={() => setActiveTab('data_selection')}
-            >
-              Data Selection
-            </Tab>
-            <Tab 
-              selected={activeTab === 'insights'} 
-              onClick={() => setActiveTab('insights')}
-              disabled={!selectedDataElements.length || !selectedOrgUnit}
-            >
-              AI Insights {conversation.length > 0 && <span style={{
-                backgroundColor: '#1976d2',
-                color: 'white',
-                borderRadius: '10px',
-                padding: '2px 6px',
-                fontSize: '11px',
-                marginLeft: '4px'
-              }}>{conversation.length}</span>}
-            </Tab>
-            <Tab 
-              selected={activeTab === 'dashboard'} 
-              onClick={() => setActiveTab('dashboard')}
-              disabled={!selectedDataElements.length || !selectedOrgUnit}
-            >
-              Data Dashboard
-            </Tab>
-          </TabBar>
-          
-          <Box padding="8px 16px">
-            {activeTab === 'data_selection' ? (
-              <>
-                <DatasetSelector
-                  engine={engine}
-                  onDataElementsSelected={(elements, dataType, metadata) => {
-                    // Store both the element IDs and their metadata if available
-                    if (metadata && metadata.length > 0) {
-                      console.log("Received detailed metadata:", metadata);
-                      // Store elements with enriched metadata to be passed to child components
-                      const enrichedElements = elements.map(id => {
-                        const metaItem = metadata.find(m => m.id === id);
-                        return metaItem || { id: id };
-                      });
-                      setSelectedDataElements(enrichedElements);
-                    } else {
-                      // Fallback to simple IDs if no metadata
-                      setSelectedDataElements(elements);
-                    }
-
-                    if (dataType) {
-                      setSelectedDataType(dataType);
-                    }
-                  }}
-                  onPeriodSelected={setSelectedPeriod}
-                  onOrgUnitSelected={setSelectedOrgUnit}
-                />
-                
-                {selectedDataElements.length > 0 && selectedOrgUnit && (
-                  <Box 
-                    margin="32px 0 32px" 
-                    display="flex" 
-                    justifyContent="center"
-                    background="#f5f9ff"
-                    padding="24px"
-                    borderRadius="8px"
-                  >
-                    <Button 
-                      primary 
-                      onClick={() => setActiveTab('insights')}
-                      icon={<IconVisualizationColumn24 />}
-                      large
-                    >
-                      Analyze Data with AI
-                    </Button>
-                  </Box>
-                )}
-              </>
-            ) : activeTab === 'insights' ? (
-              <AIQuerySelection 
-                engine={engine}
-                selectedDataElements={selectedDataElements}
-                selectedPeriod={selectedPeriod}
-                selectedOrgUnit={selectedOrgUnit}
-                selectedDataType={selectedDataType}
-                user={data.me}
-                conversation={conversation}
-                setConversation={setConversation}
-                dataSnapshot={dataSnapshot}
-                setDataSnapshot={setDataSnapshot}
-              />
-            ) : (
-              <DataDashboard 
-                engine={engine}
-                selectedDataElements={selectedDataElements}
-                selectedPeriod={selectedPeriod}
-                selectedOrgUnit={selectedOrgUnit}
-                selectedDataType={selectedDataType}
-              />
-            )}
-          </Box>
-        </>
-      )}
+      <main>
+        {storageWarning && <NoticeBox warning title="Storage unavailable">
+          Clear site data to remove any saved v1 credential and rotate your previous key.
+        </NoticeBox>}
+        {config && !settings && <NoticeBox warning title={status}>
+          {config.canEdit ? config.unavailable ?
+            'Check DataStore sharing for aiInsights/configuration. Public write access must be disabled.' :
+            'Choose a provider and model in AI Configuration to enable written answers.' :
+            'Please contact your DHIS2 administrator to enable AI-powered analysis.'}
+          {' '}Charts and tables are still available.
+        </NoticeBox>}
+        <div className="page-title">
+          <div>
+            <h1>{configure ? 'AI Configuration' : views[view][1]}</h1>
+            <p>{configure ? 'Choose the provider and model everyone will use for AI chat.' : views[view][2]}</p>
+          </div>
+          {!configure && view !== 'data' && <button className="secondary" onClick={() => navigate('data')}>Edit selection</button>}
+        </div>
+        <div hidden={configure || view !== 'data'}>
+          <DatasetSelector engine={engine}
+            onDataElementsSelected={(ids, type, metadata) => {
+              setElements(metadata?.length ? metadata : ids)
+              if (type) setType(type)
+            }}
+            onPeriodSelected={setPeriod} onOrgUnitSelected={setOrgUnit}
+            onDashboard={() => navigate('dashboard')} onAnalyze={() => navigate('chat')} />
+        </div>
+        {configure ? (
+          <SettingsPanel current={settings} me={me} engine={engine}
+            onClose={() => navigate(view)}
+            onSave={next => {
+              if (settings) {
+                setConversation([])
+                setQuery('')
+                setDataSnapshot(null)
+              }
+              setConfig(next)
+              setConsent(false)
+              setConnected(null)
+              setShowSettings(false)
+            }} />
+        ) : view === 'chat' && ready ? (
+          <AIQuerySelection {...selection} settings={settings} consent={consent}
+            onConsent={setConsent} onConnection={setConnected} query={query} setQuery={setQuery}
+            conversation={conversation} setConversation={setConversation}
+            dataSnapshot={dataSnapshot} setDataSnapshot={setDataSnapshot} />
+        ) : view === 'dashboard' && ready ? <DataDashboard {...selection} onAsk={settings ? question => {
+          setQuery(question)
+          navigate('chat')
+        } : undefined} /> : null}
+      </main>
     </div>
   )
 }

@@ -1,3 +1,9 @@
+import { periodAxis } from '../utils/analysis.js'
+import { chartSeries, periodLabel, toObservations } from '../utils/observations.js'
+import { valueLabels } from '../utils/chartLabels.js'
+import { SeriesLegend } from './SeriesLegend.jsx'
+import { colors, seriesColor } from '../utils/chartData.js'
+
 import React, { useState, useEffect } from 'react'
 import { 
   Card, 
@@ -19,6 +25,7 @@ import { formatValue, formatPeriod } from '../utils/formatters'
 ChartJS.register(...registerables)
 
 // Chart type options
+const DataMap = React.lazy(() => import('./DataMap.jsx'))
 const chartTypes = [
   { id: 'bar', name: 'Bar Chart' },
   { id: 'line', name: 'Line Chart' },
@@ -26,7 +33,8 @@ const chartTypes = [
   { id: 'horizontalBar', name: 'Horizontal Bar' },
 ]
 
-export const DataDashboard = ({ 
+export const DataDashboard = ({
+  onAsk,
   engine, 
   selectedDataElements,
   selectedPeriod,
@@ -35,6 +43,9 @@ export const DataDashboard = ({
 }) => {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState(null)
+  const [snapshot, setSnapshot] = useState(null)
+  const [hidden, setHidden] = useState([])
+  const [labels, setLabels] = useState(false)
   const [chartData, setChartData] = useState(null)
   const [chartType, setChartType] = useState('bar')
   const [activeTab, setActiveTab] = useState('chart')
@@ -51,14 +62,6 @@ export const DataDashboard = ({
         setIsLoading(true)
         setError(null)
 
-        console.log("DataDashboard - Loading data with:", {
-          dataElements: selectedDataElements,
-          dataElementsType: typeof selectedDataElements[0],
-          dataElementsSample: selectedDataElements[0],
-          period: selectedPeriod,
-          orgUnit: selectedOrgUnit,
-          dataType: selectedDataType
-        });
 
         // Extract IDs if we received objects instead of string IDs
         let dataElementIds = selectedDataElements;
@@ -67,10 +70,8 @@ export const DataDashboard = ({
         if (typeof selectedDataElements[0] === 'object' && selectedDataElements[0] !== null) {
           if (selectedDataElements[0].id) {
             dataElementIds = selectedDataElements.map(de => de.id);
-            console.log("Extracted IDs from objects:", dataElementIds);
           } else if (selectedDataElements[0].value) {
             dataElementIds = selectedDataElements.map(de => de.value);
-            console.log("Extracted values from objects:", dataElementIds);
           }
         }
 
@@ -83,7 +84,6 @@ export const DataDashboard = ({
           selectedDataType
         )
 
-        console.log("Data fetched successfully, now processing for visualization");
 
         // Process the data for charts
         processDataForVisualization(data)
@@ -99,7 +99,6 @@ export const DataDashboard = ({
   }, [engine, selectedDataElements, selectedPeriod, selectedOrgUnit, selectedDataType])
 
   const processDataForVisualization = (data) => {
-    console.log("Processing data for visualization:", data);
 
     if (!data) {
       setError('No data received from DHIS2');
@@ -121,10 +120,6 @@ export const DataDashboard = ({
     const rows = data.rows
     const metaData = data.metaData || {}
 
-    console.log("Data headers:", headers)
-    console.log("Data metadata:", metaData)
-    console.log("Selected data elements:", selectedDataElements)
-    console.log("Selected period:", selectedPeriod)
 
     // Find the correct indices for data extraction
     const periodIndex = headers.findIndex(h => h.name === 'pe')
@@ -132,13 +127,6 @@ export const DataDashboard = ({
     const ouIndex = headers.findIndex(h => h.name === 'ou')
     const valueIndex = headers.findIndex(h => h.name === 'value')
 
-    console.log("Column indices:", {
-      periodIndex,
-      deIndex,
-      ouIndex,
-      valueIndex,
-      headerNames: headers.map(h => h.name)
-    });
 
     if (periodIndex === -1 || deIndex === -1 || ouIndex === -1 || valueIndex === -1) {
       console.error("Required data columns not found in analytics response", {
@@ -149,160 +137,21 @@ export const DataDashboard = ({
       return;
     }
     
-    // Create labels for chart (periods)
-    let uniquePeriods = Array.from(new Set(rows.map(row => row[periodIndex])))
-    
-    // Sort periods chronologically if this is a "Last 12 Months" view
-    if (selectedPeriod === 'LAST_12_MONTHS') {
-      // Get one year ago as YYYYMM for filtering if needed
-      const getOneYearAgoAsYYYYMM = () => {
-        const now = new Date();
-        now.setFullYear(now.getFullYear() - 1);
-        return parseInt(`${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`);
-      };
+    const observations = toObservations(data)
+    setSnapshot({ data, observations })
+    setHidden([])
+    const uniquePeriods = periodAxis(observations, data.requestedPeriods)
+    const periodLabels = new Map(observations.map(row => [row.periodId, row.period]))
+    const isMultiOrgUnit = new Set(observations.map(row => row.unitId)).size > 1
+    const datasets = chartSeries(observations, uniquePeriods).map((series, index) => ({
+      ...series,
+      backgroundColor: seriesColor(index),
+      borderColor: seriesColor(index),
+      borderWidth: 2,
+      fill: false
+    }))
+    setChartData({ labels: uniquePeriods.map(id => periodLabels.get(id) || periodLabel(data, id)), datasets })
 
-      // Handle different period formats
-      if (uniquePeriods.length > 0) {
-        // Check if periods are date strings (e.g., "2023-07-01")
-        if (uniquePeriods[0].includes('-')) {
-          // Filter periods within the last 12 months
-          const oneYearAgo = new Date();
-          oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-
-          // First filter to only include periods in the last 12 months
-          uniquePeriods = uniquePeriods.filter(period => {
-            const date = new Date(period);
-            return !isNaN(date) && date >= oneYearAgo;
-          });
-
-          // Then sort chronologically
-          uniquePeriods.sort((a, b) => new Date(a) - new Date(b));
-        }
-        // Handle YYYYMM format (e.g., "202308")
-        else if (uniquePeriods[0].length === 6 && !isNaN(parseInt(uniquePeriods[0]))) {
-          // One year ago in YYYYMM format for filtering
-          const oneYearAgoYYYYMM = getOneYearAgoAsYYYYMM();
-
-          // Filter periods within the last 12 months
-          uniquePeriods = uniquePeriods.filter(period =>
-            parseInt(period) >= oneYearAgoYYYYMM
-          );
-
-          // Sort chronologically
-          uniquePeriods.sort((a, b) => parseInt(a) - parseInt(b));
-        }
-        // Fallback for other formats
-        else {
-          uniquePeriods.sort((a, b) => a.localeCompare(b));
-        }
-      }
-    }
-    
-    const labels = uniquePeriods.map(periodId => {
-      // Try to get period name from metadata
-      return metaData.items && metaData.items[periodId] 
-        ? metaData.items[periodId].name 
-        : formatPeriodId(periodId)
-    })
-    
-    // Helper function to format period IDs if metadata is not available
-    const formatPeriodId = (periodId) => {
-      // Simple formatter for common period formats
-      if (periodId.length === 6) {
-        // Format YYYYMM to YYYY-MM
-        const year = periodId.substring(0, 4)
-        const month = periodId.substring(4, 6)
-        return `${year}-${month}`
-      }
-      return periodId
-    }
-    
-    // Check if we're in multi-org unit mode
-    const isMultiOrgUnit = data.multiOrgUnitMode && ouIndex !== -1
-    
-    // Get unique data element IDs and org unit IDs from rows
-    const uniqueDataElements = Array.from(new Set(rows.map(row => row[deIndex])))
-    const uniqueOrgUnits = isMultiOrgUnit ? Array.from(new Set(rows.map(row => row[ouIndex]))) : [selectedOrgUnit?.id]
-    
-    let datasets = []
-    
-    if (isMultiOrgUnit && uniqueOrgUnits.length > 1) {
-      // Multi-org unit mode: create datasets grouped by org unit
-      datasets = uniqueOrgUnits.map(ouId => {
-        // Get org unit name
-        let orgUnitName = ouId
-        if (metaData.items && metaData.items[ouId]) {
-          orgUnitName = metaData.items[ouId].name
-        }
-        
-        // For multi-org unit mode, we'll aggregate all data elements for each org unit
-        // or create separate datasets for each combination
-        const orgUnitRows = rows.filter(row => row[ouIndex] === ouId)
-        
-        // Aggregate values across all data elements for this org unit by period
-        const values = uniquePeriods.map(periodId => {
-          const periodRows = orgUnitRows.filter(row => row[periodIndex] === periodId)
-          return periodRows.reduce((sum, row) => sum + (parseFloat(row[valueIndex]) || 0), 0)
-        })
-        
-        return {
-          label: orgUnitName,
-          data: values,
-          backgroundColor: getRandomColor(0.7),
-          borderColor: getRandomColor(1),
-          borderWidth: 1,
-          fill: false,
-        }
-      })
-    } else {
-      // Single org unit mode: create datasets by data element (original behavior)
-      datasets = uniqueDataElements.map(deId => {
-        // Get data element name from metadata or selected elements
-        let deDisplayName = deId
-        
-        // Try to get from metadata first
-        if (metaData.items && metaData.items[deId]) {
-          deDisplayName = metaData.items[deId].name
-        } 
-        // Otherwise try to find in selected elements
-        else {
-          const dataElement = Array.isArray(selectedDataElements) && selectedDataElements.length > 0 && 
-                              typeof selectedDataElements[0] === 'object'
-            ? selectedDataElements.find(de => de.id === deId || de.value === deId)
-            : null
-            
-          if (dataElement) {
-            deDisplayName = dataElement.displayName || dataElement.label || deId
-          }
-        }
-        
-        // Create dataset for this data element
-        const deRows = rows.filter(row => row[deIndex] === deId)
-        
-        // Map values to periods, filling with zeroes for missing periods
-        const values = uniquePeriods.map(periodId => {
-          const periodRow = deRows.find(row => row[periodIndex] === periodId)
-        return periodRow ? parseFloat(periodRow[valueIndex]) || 0 : 0
-      })
-      
-        return {
-          label: deDisplayName,
-          data: values,
-          backgroundColor: getRandomColor(0.7),
-          borderColor: getRandomColor(1),
-          borderWidth: 1,
-          fill: false,
-        }
-      })
-    }
-    
-    const chartConfig = {
-      labels,
-      datasets,
-    }
-    
-    setChartData(chartConfig)
-    
     // Process data for table view with proper metadata
     // Sort table data to prioritize org unit when in multi-org unit mode
     const sortedRows = isMultiOrgUnit 
@@ -333,7 +182,7 @@ export const DataDashboard = ({
       if (metaData.items && metaData.items[periodId]) {
         periodName = metaData.items[periodId].name
       } else {
-        periodName = formatPeriodId(periodId)
+        periodName = periodLabels.get(periodId) || periodId
       }
 
       // Store original period ID for sorting purposes
@@ -416,13 +265,6 @@ export const DataDashboard = ({
     setChartType(selected)
   }
 
-  const getRandomColor = (opacity) => {
-    const r = Math.floor(Math.random() * 255)
-    const g = Math.floor(Math.random() * 255)
-    const b = Math.floor(Math.random() * 255)
-    return `rgba(${r}, ${g}, ${b}, ${opacity})`
-  }
-  
   // Sort data for table
   const getSortedData = () => {
     if (!sortConfig.key) {
@@ -540,32 +382,37 @@ export const DataDashboard = ({
   const renderChart = () => {
     if (!chartData) return null
     
+    const display = { ...chartData, datasets: chartData.datasets.map((d, i) => ({ ...d, hidden: hidden.includes(i) })) }
     const options = {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
         legend: {
-          position: 'top',
+          display: chartType === 'pie',
+          labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 8 },
         },
+        valueLabels: { enabled: labels },
         title: {
           display: true,
-          text: 'Data Visualization',
+          text: selectedOrgUnit?.displayName || selectedOrgUnit?.name || 'Selected measures',
         },
       },
     }
     
     switch (chartType) {
       case 'bar':
-        return <Bar data={chartData} options={options} />
+        return <Bar data={display} plugins={[valueLabels]} options={options} />
       case 'line':
-        return <Line data={chartData} options={options} />
+        return <Line data={display} plugins={[valueLabels]} options={options} />
       case 'pie':
-        // Adapt data for pie chart (use only first data element)
+        if (chartData.datasets.length !== 1 || chartData.datasets[0].data.some(value => value < 0)) {
+          return <NoticeBox title="Choose a bar or line chart">Pie charts require one series with nonnegative values.</NoticeBox>
+        }
         const pieData = {
           ...chartData,
           datasets: [{
             ...chartData.datasets[0],
-            backgroundColor: chartData.labels.map(() => getRandomColor(0.7)),
+            backgroundColor: chartData.labels.map((_, index) => colors[index % colors.length]),
           }]
         }
         return <Pie data={pieData} options={options} />
@@ -574,9 +421,9 @@ export const DataDashboard = ({
           ...options,
           indexAxis: 'y',
         }
-        return <Bar data={chartData} options={horizontalOptions} />
+        return <Bar data={display} plugins={[valueLabels]} options={horizontalOptions} />
       default:
-        return <Bar data={chartData} options={options} />
+        return <Bar data={display} plugins={[valueLabels]} options={options} />
     }
   }
 
@@ -685,8 +532,8 @@ export const DataDashboard = ({
     <div className="visualization-container">
       {/* Current Selection Summary */}
       <Card style={{ marginBottom: '16px' }}>
-        <Box padding="12px 16px">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '24px', fontSize: '14px' }}>
+        <div style={{ padding: '12px 16px' }}>
+          <div className="context-summary">
             <div>
               <strong>Data:</strong> <span style={{ color: '#666' }}>{formatDataElementsDisplay(selectedDataElements)}</span>
             </div>
@@ -696,15 +543,15 @@ export const DataDashboard = ({
             <div>
               <strong>Org Unit:</strong> <span style={{ color: '#666' }}>
                 {selectedOrgUnit ? selectedOrgUnit.displayName || selectedOrgUnit.name || selectedOrgUnit.id : 'None selected'}
-                {selectedOrgUnit && selectedOrgUnit.includeChildOrgUnits && <span style={{ color: '#1976d2' }}> (+ child units)</span>}
+                {selectedOrgUnit && selectedOrgUnit.includeChildOrgUnits && <span style={{ color: '#1565c0' }}> (+ child units)</span>}
               </span>
             </div>
           </div>
-        </Box>
+        </div>
       </Card>
       
       <Card>
-        <Box padding="16px">
+        <div style={{ padding: '16px' }}>
           {selectedDataElements.length === 0 || !selectedOrgUnit ? (
             <NoticeBox title="No data selected">
               Please select data elements and an organization unit to view the dashboard
@@ -734,6 +581,7 @@ export const DataDashboard = ({
                   >
                     Table View
                   </Tab>
+                  <Tab selected={activeTab === 'map'} onClick={() => setActiveTab('map')}>Map View</Tab>
                 </TabBar>
               </Box>
               
@@ -746,14 +594,18 @@ export const DataDashboard = ({
                   background="#e3f2fd" 
                   borderRadius="4px"
                 >
-                  <p style={{ margin: 0, fontSize: '14px', color: '#1976d2' }}>
+                  <p style={{ margin: 0, fontSize: '14px', color: '#1565c0' }}>
                     <strong>📊 Multi-Organization Unit Analysis:</strong> Data is broken down by individual child organization units for comparative analysis.
-                    {chartData.datasets.length > 1 && ` Showing ${chartData.datasets.length} organization units.`}
+                    {chartData.datasets.length > 1 && ` Showing ${chartData.datasets.length} series.`}
                   </p>
                 </Box>
               )}
               
-              {activeTab === 'chart' ? (
+              {activeTab === 'map' && snapshot ? (
+                <React.Suspense fallback={<p>Loading map…</p>}>
+                  <DataMap dashboard onAsk={onAsk} engine={engine} {...snapshot} />
+                </React.Suspense>
+              ) : activeTab === 'chart' ? (
                 <>
                   <Box margin="0 0 16px 0">
                     <SingleSelectField
@@ -771,6 +623,9 @@ export const DataDashboard = ({
                     </SingleSelectField>
                   </Box>
                   
+                  {chartData && chartType !== 'pie' &&
+                    <SeriesLegend datasets={chartData.datasets} hidden={hidden} setHidden={setHidden}
+                      labels={labels} setLabels={setLabels} />}
                   <div className="chart-container">
                     {renderChart()}
                   </div>
@@ -782,7 +637,7 @@ export const DataDashboard = ({
               )}
             </>
           )}
-        </Box>
+        </div>
       </Card>
     </div>
   )

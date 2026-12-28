@@ -1,9 +1,9 @@
 {
   "name": "dhis2-ai-insights-new",
-  "version": "1.2.4",
-  "description": "AI Insights allows users to analyze DHIS2 health data using natural language queries. Healthcare professionals, data analysts, and decision-makers can ask questions in plain language to identify trends, compare performance across organization units, and generate actionable insights from their data. The app works by connecting to external AI services (OpenAI or locally-hosted Ollama) to interpret questions and analyze aggregate, event, and tracker data. AI Insights is generic and works with any DHIS2 instance and metadata structure. The app requires an internet connection to communicate with AI services and may need API keys for OpenAI or local Ollama setup. All analysis happens through conversational interfaces that produce visualizations and downloadable reports.",
+  "version": "2.4.1",
+  "description": "Explore DHIS2 charts, tables and maps. Local Ollama is the default AI option. OpenAI, Azure AI Foundry, Anthropic or hosted Ollama can receive your question, up to three prior messages, selected values, summaries, measure and organization unit names or IDs, periods and DHIS2 username via Routes. Optional OpenStreetMap tiles reveal the visible area.",
   "author": {
-    "name": "John Mark Esplana",
+    "name": "IFRC",
     "url": "https://github.com/jmesplana/dhis2_ai_insights"
   },
   "license": "BSD-3-Clause",
@@ -11,23 +11,26 @@
   "scripts": {
     "build": "d2-app-scripts build",
     "start": "d2-app-scripts start",
-    "test": "d2-app-scripts test",
-    "deploy": "d2-app-scripts deploy"
+    "test": "node --test tests/*.mjs",
+    "deploy": "d2-app-scripts deploy",
+    "test:providers": "node --test tests/providers.test.mjs",
+    "test:unit": "node --test tests/*.mjs"
   },
   "devDependencies": {
     "@dhis2/cli-app-scripts": "^12.4.0"
   },
   "dependencies": {
-    "@dhis2/analytics": "^28.0.3",
     "@dhis2/app-runtime": "^3.14.0",
+    "@dhis2/ui": "^10.1.7",
     "@dhis2/ui-icons": "^10.4.0",
-    "axios": "^1.8.3",
     "chart.js": "^3.9.1",
-    "docx": "^9.3.0",
     "file-saver": "^2.0.5",
+    "leaflet": "^1.9.4",
+    "react": "^18",
     "react-chartjs-2": "^4.3.1",
+    "react-dom": "^18",
     "react-markdown": "^10.1.0",
-    "rehype-highlight": "^7.0.2",
-    "rehype-raw": "^7.0.0"
-  }
+    "remark-gfm": "^4.0.1"
+  },
+  "packageManager": "yarn@1.22.21"
 }

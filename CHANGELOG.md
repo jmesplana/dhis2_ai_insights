@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.4.1] - Release candidate
+
+- Support DHIS2 2.40 to 2.43. Use administrator-managed DHIS2 Routes for hosted AI and remove the legacy browser key.
+- Default new configurations to local Ollama and list OpenAI second. Ask before hosted discovery and disclose forwarded identity.
+- Fix event and tracker measures, which returned no data because the program ID was missing from analytics requests. List numeric measures only.
+- Let DHIS2 resolve reporting periods in the server's calendar. **Last 12 Months** now means the last 12 complete months, as elsewhere in DHIS2.
+- Start the hierarchy at the user's assigned units and page through large metadata lists.
+- Replace the app icon, update dependencies with known advisories and remove the Ollama proxy, which accepted requests from any website.
+- Reserve the aiInsights namespace and check configuration sharing. Add streaming for local and hosted chat, multi-series charts and period comparison maps.
+
 ## [1.0.9] - 2025-05-12
 
 ### Added
